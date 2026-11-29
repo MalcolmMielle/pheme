@@ -1,7 +1,7 @@
 """Tests for the JSON API endpoints."""
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.db import (
     accept_follow,
@@ -1452,3 +1452,52 @@ class TestFollowLocalActor(AsyncTestCase):
         )
         assert resp.status_code == 400
         assert resp.json()["detail"] == "Cannot follow yourself"
+
+
+class TestFollowCachedRemoteActor(AsyncTestCase):
+    """POST /api/follow with a cached remote actor URI (the follow-back path
+    for a known follower) — the cached row is reused, the remote actor
+    document is not re-fetched."""
+
+    async def test_uses_cached_actor_without_refetch(self):
+        await self.register_user(username="alice")  # session = alice
+        me = await get_actor_by_username("alice")
+        assert me is not None
+        # A remote follower of alice — its actor row is cached locally.
+        remote = await create_actor(
+            username="remotebob",
+            display_name="Remote Bob",
+            summary="",
+            private_key_pem="",
+            public_key_pem="",
+            actor_uri="https://remote.example/actor/bob",
+            inbox_uri="https://remote.example/actor/bob/inbox",
+            outbox_uri="https://remote.example/actor/bob/outbox",
+            followers_uri="https://remote.example/actor/bob/followers",
+            following_uri="https://remote.example/actor/bob/following",
+        )
+        assert remote is not None
+        await follow_actor(remote["id"], me["actor_uri"])
+        await accept_follow(remote["id"], me["actor_uri"])
+
+        csrf = await get_csrf_token(self.client, "/register")
+
+        async def fail_fetch(uri: str):
+            raise AssertionError(f"fetch_remote_actor must not be called for {uri}")
+
+        with (
+            patch("app.routes.follow.fetch_remote_actor", fail_fetch),
+            patch(
+                "app.routes.follow.deliver_to_inbox",
+                new=AsyncMock(return_value=True),
+            ),
+        ):
+            resp = await self.client.post(
+                "/api/follow",
+                data={"target": remote["actor_uri"], "csrf_token": csrf},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "follow_sent"
+        assert data["target"] == remote["actor_uri"]
+        assert data["delivered"] is True

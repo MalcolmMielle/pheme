@@ -1184,6 +1184,8 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 }
 .following-server { color: inherit; }
 .following-unfollow { margin-left: auto; flex: none; }
+/* Follow back button in the followers list — same row-end position. */
+.follower-follow { margin-left: auto; flex: none; }
 /* Follow/unfollow button on a public profile's identity card. */
 .profile-follow-btn { margin-left: auto; flex: none; }
 .following-unfollow:hover:not(:disabled) {

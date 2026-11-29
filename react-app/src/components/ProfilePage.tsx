@@ -7,6 +7,7 @@ import {
   fetchMyFollowers,
   fetchMyFollowing,
   fetchUserProfile,
+  followActor,
   unfollowActor,
 } from "../api";
 import AdminPanel from "./AdminPanel";
@@ -24,8 +25,9 @@ interface ProfilePageProps {
 /**
  * Profile page — the logged-in user's account page, rendered at /profile.
  * The "Profile" tab shows what anyone else's profile (/u/<id>) shows —
- * identity card + own reviews — plus a Followers section (who follows you)
- * and one merged Following section (the list and the follow form together).
+ * identity card + own reviews — plus a Followers section (who follows you,
+ * with a Follow back button for followers you don't follow yet) and one
+ * merged Following section (the list and the follow form together).
  * Admins additionally get an "Admin" tab with the admin section. Data comes
  * from /api/me, /api/me/followers, /api/me/following and /api/users/{id}.
  */
@@ -33,6 +35,8 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
   const [following, setFollowing] = useState<FollowingEntry[] | null>(null);
   const [followers, setFollowers] = useState<FollowerEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Non-fatal notice (e.g. follow-back stored but delivery to the remote failed). */
+  const [notice, setNotice] = useState<string | null>(null);
   /** actor_uri currently being unfollowed (disables its button). */
   const [busyUri, setBusyUri] = useState<string | null>(null);
   /** Admin accounts get a Profile/Admin tab switch. */
@@ -87,6 +91,48 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
         return;
       }
       setFollowing((prev) => prev?.filter((f) => f.actor_uri !== entry.actor_uri) ?? prev);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyUri(null);
+    }
+  };
+
+  /** actor_uris the user already follows — followers in it get no Follow back button. */
+  const followingUris = new Set((following ?? []).map((f) => f.actor_uri));
+
+  /** Follow a follower back; adds them to the following list on success. */
+  const handleFollowBack = async (entry: FollowerEntry) => {
+    setBusyUri(entry.actor_uri);
+    setError(null);
+    setNotice(null);
+    try {
+      const resp = await followActor(entry.actor_uri);
+      if (resp.status === 401) {
+        // Session gone — go to the login page.
+        window.location.href = "/login";
+        return;
+      }
+      if (!resp.ok) {
+        setError(await errorFromResponse(resp));
+        return;
+      }
+      const data = await resp.json().catch(() => null);
+      setFollowing((prev) => [
+        ...(prev ?? []),
+        {
+          actor_uri: entry.actor_uri,
+          username: entry.username,
+          display_name: entry.display_name,
+        },
+      ]);
+      if (!data?.delivered) {
+        // The follow is stored locally, but the remote never got the Follow
+        // activity — they won't see us as a follower until it's delivered.
+        setNotice(
+          "Follow stored, but delivery to the remote server failed. Is it running?",
+        );
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -152,6 +198,7 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
             </section>
 
             {error && <div className="form-error">{error}</div>}
+            {notice && <div className="form-success">{notice}</div>}
 
             <section className="profile-section">
               <h2 className="profile-section-title">
@@ -193,6 +240,16 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
                             )}
                           </span>
                         </span>
+                        {!followingUris.has(f.actor_uri) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary follower-follow"
+                            disabled={busyUri === f.actor_uri}
+                            onClick={() => void handleFollowBack(f)}
+                          >
+                            {busyUri === f.actor_uri ? "…" : "Follow back"}
+                          </button>
+                        )}
                       </div>
                     );
                   })}

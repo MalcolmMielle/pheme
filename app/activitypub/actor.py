@@ -3,6 +3,7 @@ Actor helpers — build ActivityPub JSON representations and handle
 follow / accept flows.
 """
 
+import uuid
 from typing import Any
 
 from app.models import Accept, Actor, Follow
@@ -31,11 +32,18 @@ def build_follow_activity(
     follower_uri: str,
     target_actor_uri: str,
 ) -> Follow:
-    """Build a Follow activity sent from follower to target."""
+    """Build a Follow activity sent from follower to target.
+
+    The object is the plain target URI string — the shape Mastodon and
+    Pixelfed emit and expect (a dict object can be dropped by strict inbox
+    validators). The id is unique per send: remote servers dedupe activities
+    by id, so a deterministic id would make a re-follow (e.g. a follow-back
+    after an unfollow) silently ignored on the remote side.
+    """
     return Follow(
-        id=f"{follower_uri}/follow/{target_actor_uri.split('/')[-1]}",
+        id=f"{follower_uri}/follow/{uuid.uuid4()}",
         actor=follower_uri,
-        object={"id": target_actor_uri, "type": "Person"},
+        object=target_actor_uri,
         to=[target_actor_uri],
     )
 

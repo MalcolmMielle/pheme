@@ -43,8 +43,8 @@ async def api_follow(
 
     # Local actor (same server): store and accept the follow immediately —
     # there is no remote inbox to deliver to.
-    local_target = await get_actor_by_uri(target_uri)
-    if local_target and local_target.get("is_local"):
+    cached = await get_actor_by_uri(target_uri)
+    if cached and cached.get("is_local"):
         await follow_actor(actor["id"], target_uri)
         await accept_follow(actor["id"], target_uri)
         logger.info("Follow %s → %s (local)", actor["username"], target_uri)
@@ -52,8 +52,10 @@ async def api_follow(
             {"status": "follow_sent", "target": target_uri, "delivered": True}
         )
 
-    # Fetch and cache the remote actor
-    remote_actor = await fetch_remote_actor(target_uri)
+    # Remote target: reuse the cached actor row when there is one (e.g.
+    # follow-back of a known follower, who is always cached); only fetch and
+    # cache the remote actor document when we don't know it yet.
+    remote_actor = cached or await fetch_remote_actor(target_uri)
     if not remote_actor:
         raise HTTPException(400, f"Could not fetch remote actor: {target_uri}")
 

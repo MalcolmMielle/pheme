@@ -796,3 +796,24 @@ class TestReviewNoteShape(AsyncTestCase):
         assert follow.model_dump(exclude_none=True, by_alias=True)["@context"] == (
             "https://www.w3.org/ns/activitystreams"
         )
+
+    async def test_follow_activity_shape_matches_fediverse(self):
+        """Outbound Follow: the object is the plain target URI string (the
+        shape Mastodon/Pixelfed emit and expect — a dict object can be dropped
+        by strict inbox validators) and the id is unique per activity, since
+        remotes dedupe activities by id — a deterministic id would make a
+        re-follow (follow-back after an unfollow) silently ignored."""
+        f1 = build_follow_activity(
+            "https://a.example/actor/alice", "https://b.example/bob"
+        )
+        f2 = build_follow_activity(
+            "https://a.example/actor/alice", "https://b.example/bob"
+        )
+        d1 = f1.model_dump(exclude_none=True, by_alias=True)
+        d2 = f2.model_dump(exclude_none=True, by_alias=True)
+        assert d1["type"] == "Follow"
+        assert d1["actor"] == "https://a.example/actor/alice"
+        assert d1["object"] == "https://b.example/bob"
+        assert d1["to"] == ["https://b.example/bob"]
+        assert d1["@context"] == "https://www.w3.org/ns/activitystreams"
+        assert d1["id"] != d2["id"]

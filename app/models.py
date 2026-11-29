@@ -106,7 +106,10 @@ class Activity(ASObject):
     """Base Activity — relates an actor, an object, and (optionally) a target."""
 
     actor: str  # URI of the actor performing the activity
-    object: dict[str, Any]  # the inner object (Review, etc.)
+    # The inner object: a dict (Review, wrapped activity) or a plain URI
+    # string — a Follow's object is the target actor URI, the shape
+    # Mastodon/Pixelfed emit and expect.
+    object: dict[str, Any] | str
     to: list[str] = Field(default_factory=list)  # audience
     cc: list[str] = Field(default_factory=list)
 
