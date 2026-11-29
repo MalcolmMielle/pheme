@@ -5,8 +5,9 @@ Receives activities from remote servers: Create (new review), Update (edited
 review), Follow, Accept, Delete, and Undo.
 
 A review Note must carry coordinates — Pheme's top-level latitude/longitude
-fields or the ActivityStreams-standard ``location`` Place. Notes without any
-location (e.g. plain Mastodon posts) are rejected, not stored at (0, 0).
+fields or the ActivityStreams-standard ``location`` Place, as numbers or
+numeric strings (Pixelfed sends strings). Notes without any location (e.g.
+plain Mastodon posts) are rejected, not stored at (0, 0).
 """
 
 import json
@@ -132,28 +133,40 @@ def _invalid_note_reason(obj: dict[str, Any]) -> str | None:
     return None
 
 
+def _coordinate(value: Any) -> float | None:
+    """Parse a latitude/longitude value: a number, or a numeric string —
+    Pixelfed serialises coordinates as strings (e.g. "latitude": "37.453830")."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
 def _note_location(obj: dict[str, Any]) -> tuple[float, float] | str:
     """Extract (latitude, longitude) from a federated Note.
 
     Accepts Pheme's top-level ``latitude``/``longitude`` fields or the
     ActivityStreams-standard ``location`` Place — whichever carries valid
-    coordinates. Returns a reason string when the Note has none: a Note
-    without a location is not a review and must not be stored at (0, 0).
+    coordinates (numbers or numeric strings). Returns a reason string when
+    the Note has none: a Note without a location is not a review and must
+    not be stored at (0, 0).
     """
     sources = [obj]
     loc = obj.get("location")
     if isinstance(loc, dict):
         sources.append(loc)
     for source in sources:
-        lat, lng = source.get("latitude"), source.get("longitude")
-        if (
-            isinstance(lat, (int, float))
-            and not isinstance(lat, bool)
-            and isinstance(lng, (int, float))
-            and not isinstance(lng, bool)
-        ):
+        lat = _coordinate(source.get("latitude"))
+        lng = _coordinate(source.get("longitude"))
+        if lat is not None and lng is not None:
             if -90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0:
-                return float(lat), float(lng)
+                return lat, lng
             return "latitude/longitude out of range"
     return "no location"
 
@@ -173,6 +186,12 @@ async def _handle_create(
     activity: dict[str, Any], sender_actor: dict[str, Any]
 ) -> JSONResponse:
     obj = activity.get("object", {})
+    if not isinstance(obj, dict):
+        # Some servers fan out only the object's id — we can't fetch it
+        # without a signed fetch, so ignore instead of crashing.
+        return JSONResponse(
+            {"status": "ignored", "reason": "object is not a Note"}, status_code=400
+        )
     ap_id = obj.get("id", "")
 
     if not ap_id or await reviews.exists(ap_id):

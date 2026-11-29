@@ -433,6 +433,35 @@ class TestInbox(AsyncTestCase):
         assert review["longitude"] == -74.0
         assert review["place_name"] == "NYC Cafe"
 
+    async def test_create_accepts_pixelfed_string_coordinates(self):
+        """Pixelfed serialises a located post's coordinates as *strings* inside
+        the location Place ("latitude": "37.453830") — the Create must still be
+        stored as a review at those coordinates, with the Place's name and the
+        default rating (Pixelfed posts carry no rating)."""
+        _, priv = await self._make_remote_bob()
+        note = {
+            "id": "https://pixelfed.example/p/dansup/75783646421848064",
+            "type": "Note",
+            "summary": None,
+            "content": "Menlo Park, aka Pixelfed Park",
+            "location": {
+                "type": "Place",
+                "name": "Menlo Park",
+                "longitude": "-122.182190",
+                "latitude": "37.453830",
+                "country": "USA",
+            },
+        }
+        resp = await self._post_signed_create(priv, note)
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "created"
+        review = await reviews.by_ap_id(note["id"])
+        assert review is not None
+        assert review["latitude"] == 37.45383
+        assert review["longitude"] == -122.18219
+        assert review["place_name"] == "Menlo Park"
+        assert review["rating"] == 3
+
     async def test_create_rejects_note_without_location(self):
         """A Note with no coordinates at all (e.g. a plain Mastodon post) is
         not a review — rejected, never stored at (0, 0)."""
