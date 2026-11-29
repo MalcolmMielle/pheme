@@ -289,8 +289,13 @@ class TestInbox(AsyncTestCase):
         priv: str,
         activity: dict,
         key_id: str = "https://remote.example/actor/bob#main-key",
+        sign_content_type: bool = True,
     ):
-        """Bootstrap alice and POST a signed activity (default: remote bob's key)."""
+        """Bootstrap alice and POST a signed activity (default: remote bob's key).
+
+        By default the signature also covers ``content-type``, like Pixelfed
+        and other real servers sign; pass ``sign_content_type=False`` for the
+        Mastodon-style 4-header signature."""
         await self.client.post(
             "/api/bootstrap",
             data={"username": "alice", "display_name": "Alice", "password": "pw123456"},
@@ -302,6 +307,7 @@ class TestInbox(AsyncTestCase):
             body=body,
             key_id=key_id,
             private_key_pem=priv,
+            content_type=("application/activity+json" if sign_content_type else None),
         )
         return await self.client.post(
             "/actor/alice/inbox",
@@ -428,11 +434,15 @@ class TestInbox(AsyncTestCase):
         assert review["longitude"] == -0.12
 
     async def _post_signed_as_public_host(
-        self, priv: str, activity: dict, forwarded_host: str | None
+        self,
+        priv: str,
+        activity: dict,
+        forwarded_host: str | None,
+        sign_url: str = "https://public.example/actor/alice/inbox",
     ):
-        """POST a signed activity to alice's inbox, signed with Host
-        ``public.example`` but sent with Host ``127.0.0.1:8000`` — simulating
-        a reverse proxy that rewrote the Host header. ``forwarded_host`` is
+        """POST a signed activity to alice's inbox, signed with the host in
+        ``sign_url`` but sent with Host ``127.0.0.1:8000`` — simulating a
+        reverse proxy that rewrote the Host header. ``forwarded_host`` is
         sent as X-Forwarded-Host (None to omit it)."""
         await self.client.post(
             "/api/bootstrap",
@@ -441,7 +451,7 @@ class TestInbox(AsyncTestCase):
         body = json.dumps(activity).encode()
         signed = sign_request(
             method="POST",
-            url="https://public.example/actor/alice/inbox",
+            url=sign_url,
             body=body,
             key_id="https://remote.example/actor/bob#main-key",
             private_key_pem=priv,
@@ -498,6 +508,30 @@ class TestInbox(AsyncTestCase):
         finally:
             config.proxy_headers = False
         assert resp.status_code == 401
+
+    async def test_inbox_verifies_four_header_signature(self):
+        """A Mastodon-style signature that covers only (request-target) host
+        date digest (no content-type) must still verify — the verifier builds
+        the signing string from the signature's own headers list."""
+        _, priv = await self._make_remote_bob()
+        note = {
+            "id": "https://remote.example/actor/bob/review/4hdr",
+            "type": "Note",
+            "content": "hi",
+            "rating": 4,
+            "latitude": 37.7,
+            "longitude": -122.4,
+        }
+        activity = {
+            "id": "https://remote.example/actor/bob/create/4hdr",
+            "type": "Create",
+            "actor": "https://remote.example/actor/bob",
+            "object": note,
+        }
+        resp = await self._post_signed(priv, activity, sign_content_type=False)
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "created"
+        assert await reviews.exists(note["id"])
 
     def _make_note(self, ap_id: str, content: str, rating: int) -> dict:
         return {

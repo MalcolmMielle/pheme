@@ -60,21 +60,27 @@ def generate_keypair() -> tuple[str, str]:
     return priv_pem, pub_pem
 
 
+DEFAULT_SIGNED_HEADERS = "(request-target) host date digest"
+
+
 def _build_signing_string(
     method: str,
     path: str,
-    host: str,
-    date: str,
-    digest: str | None = None,
+    signed_headers: list[str],
+    headers: dict[str, str],
 ) -> str:
-    """Assemble the string that must be signed."""
-    lines = [
-        f"(request-target): {method.lower()} {path}",
-        f"host: {host}",
-        f"date: {date}",
-    ]
-    if digest:
-        lines.append(f"digest: {digest}")
+    """Assemble the string that must be signed, from the header names listed
+    in the Signature header's ``headers`` parameter (draft-cavage §2.1):
+    ``(request-target)`` expands to method + path, every other name is looked
+    up in the request headers. Real servers sign different sets — Pixelfed
+    includes ``content-type`` — so the list must come from the signature,
+    not be hardcoded."""
+    lines = []
+    for name in signed_headers:
+        if name == "(request-target)":
+            lines.append(f"(request-target): {method.lower()} {path}")
+        else:
+            lines.append(f"{name}: {headers.get(name, '')}")
     return "\n".join(lines)
 
 
@@ -94,10 +100,13 @@ def sign_request(
     body: bytes,
     key_id: str,
     private_key_pem: str,
+    content_type: str | None = None,
 ) -> dict[str, str]:
     """Sign an outbound HTTP request.
 
-    Returns a dict of headers to add (``Date``, ``Digest``, ``Signature``).
+    Returns a dict of headers to add (``Date``, ``Digest``, ``Signature``,
+    and ``Content-Type`` when ``content_type`` is given — signing it too, as
+    Pixelfed and other servers do).
     """
     parsed = urlparse(url)
     path = parsed.path or "/"
@@ -121,9 +130,17 @@ def sign_request(
     digest_obj.update(body)
     digest_b64 = base64.b64encode(digest_obj.finalize()).decode()
 
-    signing_string = _build_signing_string(
-        method, path, host, date, f"SHA-256={digest_b64}"
-    )
+    signed_headers = ["(request-target)", "host", "date", "digest"]
+    header_values = {
+        "host": host,
+        "date": date,
+        "digest": f"SHA-256={digest_b64}",
+    }
+    if content_type is not None:
+        signed_headers.append("content-type")
+        header_values["content-type"] = content_type
+
+    signing_string = _build_signing_string(method, path, signed_headers, header_values)
 
     private_key = _private_key_from_pem(private_key_pem)
     assert isinstance(private_key, RSAPrivateKey)
@@ -137,15 +154,18 @@ def sign_request(
     signature_header = (
         f'keyId="{key_id}",'
         f'algorithm="rsa-sha256",'
-        f'headers="(request-target) host date digest",'
+        f'headers="{" ".join(signed_headers)}",'
         f'signature="{signature_b64}"'
     )
 
-    return {
+    result = {
         "Date": date,
         "Digest": f"SHA-256={digest_b64}",
         "Signature": signature_header,
     }
+    if content_type is not None:
+        result["Content-Type"] = content_type
+    return result
 
 
 def parse_signature_header(signature: str) -> dict[str, str]:
@@ -195,7 +215,6 @@ def verify_signature(
     if age > max_age_seconds:
         return False
 
-    host = lower_headers.get("host", "")
     digest = lower_headers.get("digest", "")
 
     # Bind the signature to the payload: the Digest header must match the
@@ -216,8 +235,9 @@ def verify_signature(
     sig_parts = parse_signature_header(signature)
 
     signature_b64 = sig_parts.get("signature", "")
+    signed_headers = sig_parts.get("headers", DEFAULT_SIGNED_HEADERS).split()
 
-    signing_string = _build_signing_string(method, path, host, date, digest)
+    signing_string = _build_signing_string(method, path, signed_headers, lower_headers)
 
     try:
         public_key = _public_key_from_pem(public_key_pem)

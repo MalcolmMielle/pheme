@@ -250,3 +250,66 @@ class TestSignAndVerify(unittest.TestCase):
             body=body,
         )
         assert ok is False
+
+    def test_sign_and_verify_with_content_type_signed(self):
+        """Pixelfed-style: the signature's headers list includes content-type,
+        and the verifier must build the signing string from that list."""
+        priv, pub = generate_keypair()
+        body = b'{"type":"Follow"}'
+        url = "https://remote.example.com/actor/bob/inbox"
+
+        headers = sign_request(
+            method="POST",
+            url=url,
+            body=body,
+            key_id="https://example.com/actor/alice#main-key",
+            private_key_pem=priv,
+            content_type="application/activity+json",
+        )
+        assert "content-type" in headers["Signature"]
+        assert headers["Content-Type"] == "application/activity+json"
+
+        ok = verify_signature(
+            method="POST",
+            path="/actor/bob/inbox",
+            headers={
+                "host": "remote.example.com",
+                "date": headers["Date"],
+                "digest": headers["Digest"],
+                "content-type": "application/activity+json",
+                "signature": headers["Signature"],
+            },
+            public_key_pem=pub,
+            body=body,
+        )
+        assert ok is True
+
+    def test_verify_fails_when_signed_header_value_differs(self):
+        """If a header listed in the signature's headers parameter has a
+        different value at verification time, the signature must fail."""
+        priv, pub = generate_keypair()
+        body = b'{"type":"Follow"}'
+        url = "https://remote.example.com/actor/bob/inbox"
+
+        headers = sign_request(
+            method="POST",
+            url=url,
+            body=body,
+            key_id="https://example.com/actor/alice#main-key",
+            private_key_pem=priv,
+            content_type="application/activity+json",
+        )
+        ok = verify_signature(
+            method="POST",
+            path="/actor/bob/inbox",
+            headers={
+                "host": "remote.example.com",
+                "date": headers["Date"],
+                "digest": headers["Digest"],
+                "content-type": "text/html",
+                "signature": headers["Signature"],
+            },
+            public_key_pem=pub,
+            body=body,
+        )
+        assert ok is False

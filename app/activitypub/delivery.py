@@ -49,8 +49,8 @@ async def deliver_to_inbox(
         body=body,
         key_id=actor_key_id,
         private_key_pem=actor_private_key_pem,
+        content_type="application/activity+json",
     )
-    headers["Content-Type"] = "application/activity+json"
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         try:

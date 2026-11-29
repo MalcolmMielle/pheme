@@ -51,6 +51,6 @@ Users on Server B and C now see Alice's review on their maps
 | **Federation** | ActivityPub (hand-rolled) | HTTP Signatures, WebFinger, Actor model |
 | **HTTP client** | httpx | Async outbound requests for federation + Nominatim proxy |
 | **Crypto** | cryptography | RSA key generation, SHA256 signing |
-| **Testing** | unittest (281 tests) | Endpoint, database, signing and auth-flow coverage |
+| **Testing** | unittest (284 tests) | Endpoint, database, signing and auth-flow coverage |
 | **Linting** | ruff + basedpyright | Fast lint/format + static type checking |
 | **CI** | Forgejo Actions (`node:22`) | unittest suite, ruff, basedpyright and the React build on push + PRs; on `v*` tag pushes: Forgejo release (source snapshot) + PyPI publish |

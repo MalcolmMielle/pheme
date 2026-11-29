@@ -46,21 +46,17 @@ async def post_inbox(username: str, request: Request) -> JSONResponse:
     body = await request.body()
 
     # HTTP signatures cover the Host header exactly as the *sender* sent it.
-    # A reverse proxy (Caddy/nginx) may rewrite Host to the upstream address,
-    # in which case the original host arrives in X-Forwarded-Host — verify
-    # against that when the proxy is trusted (PROXY_HEADERS=true).
+    # A reverse proxy may rewrite Host to the upstream address; when the proxy
+    # is trusted (PROXY_HEADERS=true) the original host arrives in
+    # X-Forwarded-Host — verify against that, otherwise against the Host
+    # header as received (the proxy must preserve it, see docs/deployment.md).
     host = request.headers.get("host", "")
     if config.proxy_headers:
         forwarded = request.headers.get("x-forwarded-host")
         if forwarded:
             host = forwarded.split(",")[0].strip()
 
-    sig_headers = {
-        "host": host,
-        "date": request.headers.get("date", ""),
-        "digest": request.headers.get("digest", ""),
-        "signature": request.headers.get("signature", ""),
-    }
+    sig_headers = {**dict(request.headers), "host": host}
 
     sender_key_id = parse_signature_header(request.headers.get("signature", "")).get(
         "keyId", ""
@@ -82,6 +78,12 @@ async def post_inbox(username: str, request: Request) -> JSONResponse:
         public_key_pem=sender_actor["public_key_pem"],
         body=body,
     ):
+        logger.warning(
+            "Invalid signature from %s (host=%s path=%s)",
+            sender_actor_uri,
+            host,
+            request.url.path,
+        )
         raise HTTPException(401, "Invalid signature")
 
     try:
