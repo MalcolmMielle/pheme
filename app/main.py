@@ -2,7 +2,7 @@
 FastAPI application — entry point.
 
 Wires together:
-  • routes/activitypub  — WebFinger, Actor, Inbox, Outbox, Followers
+  • routes/activitypub  — WebFinger, NodeInfo, Actor, Inbox, Outbox, Followers
   • routes/web          — server-rendered pages (auth forms, review detail)
   • routes/api          — review CRUD, follow, /api/me
   • places/             — places package, one class per file:

@@ -5,6 +5,8 @@
 | Method | Path | Description |
 | -------- | ------ | ------------- |
 | `GET` | `/.well-known/webfinger?resource=acct:{user}@{domain}` | WebFinger discovery |
+| `GET` | `/.well-known/nodeinfo` | NodeInfo discovery document (links to the 2.1 schema) |
+| `GET` | `/nodeinfo/2.1` | NodeInfo 2.1 instance metadata — software, `protocols: ["activitypub"]`, `openRegistrations` (from `REGISTRATION_MODE`), and `usage` stats (`users.total` = local non-suspended accounts, `activeMonth`/`activeHalfyear` = local actors with a review in the window, `localPosts` = reviews by local actors, `localComments` = 0) |
 | `GET` | `/actor/{username}` | Actor document (JSON-LD) |
 | `POST` | `/actor/{username}/inbox` | Receive activities (signed) |
 | `GET` | `/actor/{username}/outbox` | Published activities |

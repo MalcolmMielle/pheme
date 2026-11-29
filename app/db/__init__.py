@@ -15,6 +15,7 @@ All public functions are re-exported here for backward compatibility:
 
 from app.db.actors import (
     count_admins,
+    count_local_users,
     create_actor,
     delete_actor,
     get_actor_by_id,
@@ -59,6 +60,7 @@ __all__ = [
     "set_actor_admin",
     "set_actor_suspended",
     "count_admins",
+    "count_local_users",
     "delete_actor",
     "hash_password",
     "verify_password",

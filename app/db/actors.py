@@ -141,6 +141,16 @@ async def count_admins() -> int:
     return int(result["n"]) if result else 0
 
 
+async def count_local_users() -> int:
+    """Number of local, non-suspended actors (NodeInfo ``usage.users.total``)."""
+    db = await get_db()
+    row = await db.execute(
+        "SELECT COUNT(*) AS n FROM actors WHERE is_local = 1 AND is_suspended = 0"
+    )
+    result = await row.fetchone()
+    return int(result["n"]) if result else 0
+
+
 # ── password helpers ───────────────────────────────────────────────────
 
 

@@ -12,6 +12,7 @@ authority, no paid API keys, no vendor lock-in.
 | --------- | ----------- | --------------------- |
 | **Actor** | A user (or server) with a public/private keypair | `GET /actor/{username}` |
 | **WebFinger** | Maps `user@domain` → actor URI so servers can discover each other | `GET /.well-known/webfinger` |
+| **NodeInfo** | Instance metadata (users, reviews, registration policy) so fediverse directories can list this server | `GET /.well-known/nodeinfo`, `GET /nodeinfo/2.1` |
 | **Inbox** | Where remote servers POST activities for *this* actor | `POST /actor/{username}/inbox` |
 | **Outbox** | Where *this* actor's activities are published | `GET /actor/{username}/outbox` |
 | **HTTP Signatures** | Every federated delivery is RSA-SHA256-signed; the receiver verifies with the sender's public key | `Signature` header |
@@ -50,6 +51,6 @@ Users on Server B and C now see Alice's review on their maps
 | **Federation** | ActivityPub (hand-rolled) | HTTP Signatures, WebFinger, Actor model |
 | **HTTP client** | httpx | Async outbound requests for federation + Nominatim proxy |
 | **Crypto** | cryptography | RSA key generation, SHA256 signing |
-| **Testing** | unittest (137 tests) | Endpoint, database, signing and auth-flow coverage |
+| **Testing** | unittest (275 tests) | Endpoint, database, signing and auth-flow coverage |
 | **Linting** | ruff + basedpyright | Fast lint/format + static type checking |
 | **CI** | Forgejo Actions (`node:22`) | unittest suite, ruff, basedpyright and the React build on push + PRs; on `v*` tag pushes: Forgejo release (source snapshot) + PyPI publish |

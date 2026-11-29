@@ -252,6 +252,35 @@ class Reviews:
         result = await row.fetchone()
         return result["cnt"] if result else 0
 
+    async def count_local(self) -> int:
+        """Number of reviews authored by local actors (NodeInfo ``localPosts``)."""
+        db = await get_db()
+        row = await db.execute(
+            """SELECT COUNT(*) AS cnt FROM reviews r
+               JOIN actors a ON r.actor_id = a.id WHERE a.is_local = 1"""
+        )
+        result = await row.fetchone()
+        return result["cnt"] if result else 0
+
+    async def count_active_local_actors(self, days: int) -> int:
+        """Distinct local, non-suspended actors with at least one review created
+        in the last ``days`` days — the available proxy for NodeInfo's
+        ``activeMonth`` / ``activeHalfyear``, since we don't track logins.
+
+        ``created_at`` is SQLite UTC text ("YYYY-MM-DD HH:MM:SS"), so it
+        compares correctly against ``datetime('now', '-N days')``.
+        """
+        db = await get_db()
+        row = await db.execute(
+            """SELECT COUNT(DISTINCT r.actor_id) AS cnt FROM reviews r
+               JOIN actors a ON r.actor_id = a.id
+               WHERE a.is_local = 1 AND a.is_suspended = 0
+                 AND r.created_at >= datetime('now', ?)""",
+            (f"-{days} days",),
+        )
+        result = await row.fetchone()
+        return result["cnt"] if result else 0
+
 
 #: The server's Reviews instance.
 reviews = Reviews()
