@@ -6,7 +6,7 @@ import {
   formatRating,
 } from "../api";
 import Stars from "./Stars";
-import type { Review } from "../types";
+import type { Review, ReviewAttachment } from "../types";
 
 interface ReviewCardProps {
   review: Review;
@@ -39,6 +39,12 @@ export default function ReviewCard({
 }: ReviewCardProps) {
   const server = actorServer(r.actor_uri);
   const who = r.display_name || r.username;
+  const images = (r.attachments ?? []).filter(
+    (a) =>
+      a.url &&
+      (a.type === "Image" || (a.mediaType ?? "").startsWith("image/")),
+  );
+  const otherAttachments = (r.attachments ?? []).filter((a) => !images.includes(a));
   /** Author click — must not trigger the card's own select handler. */
   const onAuthorClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -79,14 +85,47 @@ export default function ReviewCard({
       )}
       <div className="review-card-main">
         {showPlace && <span className="place">{r.place_name || "Unnamed place"}</span>}
-        {showRatingNum ? (
-          <div className="rating-row">
+        {r.has_rating &&
+          (showRatingNum ? (
+            <div className="rating-row">
+              <Stars value={r.rating} size={12} />
+              <span className="rating-num">{formatRating(r.rating)}</span>
+            </div>
+          ) : (
             <Stars value={r.rating} size={12} />
-            <span className="rating-num">{formatRating(r.rating)}</span>
+          ))}
+        {images.length > 0 && (
+          <div className="review-attachments">
+            {images.map((a: ReviewAttachment) => (
+              <a
+                key={a.url}
+                href={a.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <img
+                  className="review-attachment-img"
+                  src={a.url}
+                  alt={a.name || "attached image"}
+                  loading="lazy"
+                />
+              </a>
+            ))}
           </div>
-        ) : (
-          <Stars value={r.rating} size={12} />
         )}
+        {otherAttachments.map((a) => (
+          <a
+            key={a.url}
+            className="review-attachment-link"
+            href={a.url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {a.name || a.url}
+          </a>
+        ))}
         <div className="snippet">{r.content}</div>
         <div className="meta-line">
           {onSelectActor ? (

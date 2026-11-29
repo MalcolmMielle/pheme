@@ -6,6 +6,7 @@ and served by app/main.py); these routes cover the standalone review page
 and the login/register/logout forms.
 """
 
+import json
 import secrets
 from urllib.parse import urlparse
 
@@ -71,6 +72,12 @@ async def review_page(request: Request, review_id: int) -> HTMLResponse:
         raise HTTPException(404, "Review not found")
     # The author's server, derived from their actor URI ("user@server").
     actor_domain = urlparse(review["actor_uri"]).netloc
+    # Attachments are stored as a JSON string; the template wants a list.
+    attachments = review.get("attachments") or "[]"
+    try:
+        attachments = json.loads(attachments)
+    except (json.JSONDecodeError, TypeError):
+        attachments = []
     return templates.TemplateResponse(
         request=request,
         name="review.html",
@@ -79,6 +86,7 @@ async def review_page(request: Request, review_id: int) -> HTMLResponse:
             "review_date": _format_review_date(review["created_at"]),
             "base_url": config.base_url,
             "actor_domain": actor_domain,
+            "attachments": attachments,
         },
     )
 

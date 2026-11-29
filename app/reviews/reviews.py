@@ -8,6 +8,7 @@ global one from app.db.connection), so the module singleton ``reviews`` is
 all the app needs.
 """
 
+import json
 from typing import Any
 
 import aiosqlite
@@ -75,48 +76,42 @@ class Reviews:
         place_name: str = "",
         place_address: str = "",
         created_at: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        has_rating: bool = True,
     ) -> Review:
         """Insert a review. ``created_at`` (SQLite UTC 'YYYY-MM-DD HH:MM:SS')
         overrides the DB default — used to preserve the original ``published``
         date of a federated review instead of the local receipt time.
 
+        ``attachments`` is a list of {type, mediaType, url, name} dicts (stored
+        as JSON) — e.g. the images of a federated Pixelfed post. ``has_rating``
+        is False when the source post carried no rating (the ``rating`` value
+        is then only a placeholder to satisfy the CHECK constraint).
+
         On a duplicate ap_id (already federated to us) returns the existing row.
         """
         db = await get_db()
         try:
-            if created_at is not None:
-                cursor = await db.execute(
-                    """INSERT INTO reviews (actor_id, ap_id, content, rating,
-                       latitude, longitude, place_name, place_address, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        actor_id,
-                        ap_id,
-                        content,
-                        rating,
-                        latitude,
-                        longitude,
-                        place_name,
-                        place_address,
-                        created_at,
-                    ),
-                )
-            else:
-                cursor = await db.execute(
-                    """INSERT INTO reviews (actor_id, ap_id, content, rating,
-                       latitude, longitude, place_name, place_address)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        actor_id,
-                        ap_id,
-                        content,
-                        rating,
-                        latitude,
-                        longitude,
-                        place_name,
-                        place_address,
-                    ),
-                )
+            cursor = await db.execute(
+                """INSERT INTO reviews (actor_id, ap_id, content, rating,
+                   latitude, longitude, place_name, place_address,
+                   attachments, has_rating, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                           COALESCE(?, datetime('now')))""",
+                (
+                    actor_id,
+                    ap_id,
+                    content,
+                    rating,
+                    latitude,
+                    longitude,
+                    place_name,
+                    place_address,
+                    json.dumps(attachments or []),
+                    1 if has_rating else 0,
+                    created_at,
+                ),
+            )
             await db.commit()
         except aiosqlite.IntegrityError:
             # Duplicate — already federated to us

@@ -1219,6 +1219,8 @@ class TestPlaceObject(AsyncTestCase):
             longitude=lng,
             place_name=kwargs.get("place_name", ""),
             place_address=kwargs.get("place_address", ""),
+            attachments=kwargs.get("attachments"),
+            has_rating=kwargs.get("has_rating", True),
         )
 
     async def test_at_loads_reviews_from_db(self):
@@ -1265,6 +1267,32 @@ class TestPlaceObject(AsyncTestCase):
         assert p.name == "" and p.address == "" and p.avg_rating is None
         assert p.review_by(999) is None
 
+    async def test_avg_rating_ignores_unrated_reviews(self):
+        """A federated post without a rating (has_rating=0) must not skew the
+        place average."""
+        alice = await self._make_actor("alice")
+        bob = await self._make_actor("bob")
+        await self._make_review(
+            alice["id"],
+            "http://testserver/actor/alice/review/1",
+            37.0,
+            -122.0,
+            content="rated",
+            rating=5,
+        )
+        await self._make_review(
+            bob["id"],
+            "http://testserver/actor/bob/review/1",
+            37.0,
+            -122.0,
+            content="photo post, no rating",
+            rating=3,
+            has_rating=False,
+        )
+        p = await places.at(37.0, -122.0)
+        # Only the rated review counts: avg 5, not (5+3)/2 = 4.
+        assert p.avg_rating == 5.0
+
     async def test_at_snaps_to_nearest_reviewable_place(self):
         """at() lands on the nearest OSM candidate's coordinates: search-result
         coordinates and a raw map click near the same POI then share one
@@ -1302,6 +1330,63 @@ class TestPlaceObject(AsyncTestCase):
         assert (p2.lat, p2.lng) == (37.0, -122.0)
         assert p2.key == "37.0000,-122.0000"
 
+    async def test_resolve_named_location_snaps_to_close_osm_match(self):
+        """resolve_named_location: a Nominatim hit within the distance limit
+        returns its OSM point (a federated city post lands on the OSM town
+        node, not the sender gazetteer's own point); a far-away hit, a lookup
+        failure, or an empty name return None."""
+        hits = [
+            {"lat": "46.5349093", "lon": "6.5928442", "display_name": "Renens, Vaud"},
+            {"lat": "46.9", "lon": "7.4", "display_name": "Renens FR, far away"},
+        ]
+
+        async def get_impl(url, params):
+            return _FakeResp(200, data=hits)
+
+        async def failing_impl(url, params):
+            raise httpx.RequestError("boom")
+
+        manager = Places(decimals=4, base_url="http://testserver")
+        # Post coordinates ~660 m from the OSM town node: within 2 km.
+        with patch("app.places.places.httpx.AsyncClient", _fake_client_get(get_impl)):
+            resolved = await manager.resolve_named_location("Renens", 46.53989, 6.5881)
+        assert resolved == (46.5349093, 6.5928442)
+
+        # Too far away (> 2 km) → keep the post's own coordinates.
+        with patch("app.places.places.httpx.AsyncClient", _fake_client_get(get_impl)):
+            resolved = await manager.resolve_named_location("Renens", 46.0, 6.0)
+        assert resolved is None
+
+        # Nominatim down → None (never 502 into the inbox).
+        down = Places(decimals=4, base_url="http://testserver")
+        with patch(
+            "app.places.places.httpx.AsyncClient", _fake_client_get(failing_impl)
+        ):
+            assert await down.resolve_named_location("Renens", 46.53989, 6.5881) is None
+        # Empty name → None without any lookup.
+        assert await down.resolve_named_location("  ", 46.5, 6.5) is None
+
+    async def test_at_snap_false_keeps_raw_coordinates(self):
+        """at(snap=False) skips the nearest-POI lookup — for federated posts,
+        whose coordinates are already the named place's canonical point (a
+        city centroid must not move to a nearby street address)."""
+        xml = (
+            "<osm>"
+            '<node id="1" lat="37.00008" lon="-122.00006">'
+            '<tag k="amenity" v="restaurant"/>'
+            '<tag k="name" v="Indian Zayeka"/></node>'
+            "</osm>"
+        )
+
+        async def get_impl(url, params):
+            return _FakeResp(200, text=xml)
+
+        manager = Places(decimals=4, base_url="http://testserver")
+        with patch("app.places.places.httpx.AsyncClient", _fake_client_get(get_impl)):
+            p = await manager.at(37.0, -122.0, snap=False)
+        assert (p.lat, p.lng) == (37.0, -122.0)
+        assert p.key == "37.0000,-122.0000"
+
     async def test_at_same_bucket_compares_equal(self):
         """Place.__eq__ on loaded objects: two clicks in the same bucket are
         the same place."""
@@ -1313,6 +1398,44 @@ class TestPlaceObject(AsyncTestCase):
         p2 = await places.at(37.00004, -122.0)
         assert p1 == p2
         assert p1 != await places.at(37.001, -122.0)
+
+    async def test_place_identity_is_bucket_plus_name(self):
+        """Place identity is the coordinate bucket *and* the normalized name:
+        same bucket with different names are different places; name
+        comparison ignores case and whitespace."""
+        p_cafe = Place(4, 37.0, -122.0, name="Cafe")
+        p_cafe2 = Place(4, 37.0, -122.0, name="  CAFE ")
+        p_bar = Place(4, 37.0, -122.0, name="Bar")
+        p_noname = Place(4, 37.0, -122.0)
+        assert p_cafe == p_cafe2 and hash(p_cafe) == hash(p_cafe2)
+        assert p_cafe != p_bar
+        assert p_cafe != p_noname
+        assert p_cafe.key == "37.0000,-122.0000:cafe"
+        assert p_noname.key == "37.0000,-122.0000"
+
+    async def test_at_with_name_loads_only_that_places_reviews(self):
+        """at(name=…) loads only the reviews of that named place in the
+        bucket; without a name, all reviews of the bucket load."""
+        alice = await self._make_actor("alice")
+        bob = await self._make_actor("bob")
+        await self._make_review(
+            alice["id"],
+            "http://testserver/actor/alice/review/1",
+            37.0,
+            -122.0,
+            place_name="Cafe",
+        )
+        await self._make_review(
+            bob["id"],
+            "http://testserver/actor/bob/review/1",
+            37.00001,
+            -122.0,
+            place_name="Bar",
+        )
+        p_cafe = await places.at(37.0, -122.0, name="Cafe")
+        assert [r["place_name"] for r in p_cafe.reviews] == ["Cafe"]
+        p_all = await places.at(37.0, -122.0)
+        assert {r["place_name"] for r in p_all.reviews} == {"Cafe", "Bar"}
 
     async def test_at_ignores_other_buckets(self):
         alice = await self._make_actor("alice")

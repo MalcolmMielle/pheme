@@ -59,7 +59,9 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
         # places.at() snaps review coordinates to the nearest reviewable OSM
         # place — that queries the OSM API, so keep route tests hermetic by
         # stubbing the lookup to "no candidate" (raw coordinates) for the
-        # duration of each test.
+        # duration of each test. Same for the Nominatim name resolution of
+        # federated location names (resolve_named_location) — tests that
+        # exercise it patch it explicitly.
         from app.places.places import places as places_singleton
 
         stub_no_poi = patch.object(
@@ -67,6 +69,14 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
         )
         stub_no_poi.start()
         self.addCleanup(stub_no_poi.stop)
+
+        stub_no_resolve = patch.object(
+            places_singleton,
+            "resolve_named_location",
+            new=AsyncMock(return_value=None),
+        )
+        stub_no_resolve.start()
+        self.addCleanup(stub_no_resolve.stop)
 
         # Fresh database per test. httpx's ASGITransport does not run the
         # app lifespan, so tests drive init_db()/close_db() themselves —

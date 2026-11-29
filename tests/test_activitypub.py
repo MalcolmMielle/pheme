@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from app.activitypub.actor import build_follow_activity
 from app.activitypub.signing import generate_keypair, sign_request
@@ -388,6 +389,12 @@ class TestInbox(AsyncTestCase):
         assert resp.status_code == 200
         assert resp.json()["status"] == "created"
         assert await reviews.exists(note["id"])
+        # A note with an explicit rating is stored as rated, no attachments.
+        review = await reviews.by_ap_id(note["id"])
+        assert review is not None
+        d = review.to_dict()
+        assert d["has_rating"] is True
+        assert d["attachments"] == []
 
     async def test_create_rejects_invalid_rating(self):
         """A federated rating outside 1-5 must be rejected with 400, not
@@ -451,6 +458,14 @@ class TestInbox(AsyncTestCase):
                 "latitude": "37.453830",
                 "country": "USA",
             },
+            "attachment": [
+                {
+                    "type": "Image",
+                    "mediaType": "image/jpeg",
+                    "url": "https://pixelfed.example/media/abc.jpg",
+                    "name": "photo",
+                }
+            ],
         }
         resp = await self._post_signed_create(priv, note)
         assert resp.status_code == 200
@@ -460,7 +475,125 @@ class TestInbox(AsyncTestCase):
         assert review["latitude"] == 37.45383
         assert review["longitude"] == -122.18219
         assert review["place_name"] == "Menlo Park"
+        # No rating in the source post: placeholder 3 stored, but flagged unrated.
         assert review["rating"] == 3
+        assert review["has_rating"] == 0
+        d = review.to_dict()
+        assert d["has_rating"] is False
+        assert d["attachments"] == [
+            {
+                "type": "Image",
+                "mediaType": "image/jpeg",
+                "url": "https://pixelfed.example/media/abc.jpg",
+                "name": "photo",
+            }
+        ]
+
+    async def test_create_keeps_note_coordinates_and_dedupes_raw_bucket(self):
+        """A federated post is stored at its own coordinates — the named
+        place's canonical point (e.g. a city centroid must not move to a
+        nearby street address) — and the one-review-per-place check runs on
+        that same raw bucket, not on a POI-snapped one."""
+        from app.places.places import places as places_singleton
+
+        _, priv = await self._make_remote_bob()
+        poi = {"lat": 46.53008, "lon": 6.58006, "name": "1 Rue du Bugnon"}
+        note = {
+            "id": "https://pixelfed.example/p/alice/1",
+            "type": "Note",
+            "content": "Renens!",
+            "location": {
+                "type": "Place",
+                "name": "Renens",
+                "latitude": "46.53",
+                "longitude": "6.58",
+            },
+        }
+        with patch.object(
+            places_singleton, "nearest_poi", new=AsyncMock(return_value=poi)
+        ):
+            resp = await self._post_signed_create(priv, note)
+            assert resp.status_code == 200
+            assert resp.json()["status"] == "created"
+            review = await reviews.by_ap_id(note["id"])
+            assert review is not None
+            # Stored at the note's own coordinates, not the POI's.
+            assert (review["latitude"], review["longitude"]) == (46.53, 6.58)
+            assert review["place_name"] == "Renens"
+
+            # A second post from the same actor at the same place (different
+            # ap_id) is a duplicate — checked in the raw bucket.
+            note2 = {**note, "id": "https://pixelfed.example/p/alice/2"}
+            resp2 = await self._post_signed_create(priv, note2)
+            assert resp2.json()["status"] == "duplicate"
+
+    async def test_create_snaps_named_location_to_osm_point(self):
+        """A federated post whose location name resolves (via Nominatim) to a
+        nearby canonical OSM place is stored at the OSM point, not the
+        sender's own gazetteer coordinates — so a Pixelfed "Renens" post lands
+        on the same town the map search shows."""
+        from app.places.places import places as places_singleton
+
+        _, priv = await self._make_remote_bob()
+        town = (46.5349093, 6.5928442)  # OSM town node for "Renens"
+        note = {
+            "id": "https://pixelfed.example/p/alice/9",
+            "type": "Note",
+            "content": "Renens!",
+            "location": {
+                "type": "Place",
+                "name": "Renens",
+                "latitude": "46.53989",
+                "longitude": "6.5881",
+            },
+        }
+        with patch.object(
+            places_singleton, "resolve_named_location", new=AsyncMock(return_value=town)
+        ):
+            resp = await self._post_signed_create(priv, note)
+        assert resp.json()["status"] == "created"
+        review = await reviews.by_ap_id(note["id"])
+        assert review is not None
+        assert (review["latitude"], review["longitude"]) == town
+        assert review["place_name"] == "Renens"
+
+    async def test_create_same_bucket_different_place_name_not_duplicate(self):
+        """Federated dedupe is bucket + name: same coordinates with a
+        different location name are a different place (stored), while the
+        same name in the same bucket is a duplicate."""
+        _, priv = await self._make_remote_bob()
+
+        def note(ap_id: str, place: str) -> dict:
+            return {
+                "id": ap_id,
+                "type": "Note",
+                "content": "post",
+                "rating": 4,
+                "location": {
+                    "type": "Place",
+                    "name": place,
+                    "latitude": "46.53",
+                    "longitude": "6.58",
+                },
+            }
+
+        resp = await self._post_signed_create(
+            priv, note("https://r.example/1", "Renens")
+        )
+        assert resp.json()["status"] == "created"
+        # Same bucket, different place name → different place, stored.
+        resp = await self._post_signed_create(
+            priv, note("https://r.example/2", "Other Spot")
+        )
+        assert resp.json()["status"] == "created"
+        # Same bucket, same name → duplicate.
+        resp = await self._post_signed_create(
+            priv, note("https://r.example/3", "Renens")
+        )
+        assert resp.json()["status"] == "duplicate"
+        assert await reviews.exists("https://r.example/1")
+        assert await reviews.exists("https://r.example/2")
+        assert not await reviews.exists("https://r.example/3")
 
     async def test_create_rejects_note_without_location(self):
         """A Note with no coordinates at all (e.g. a plain Mastodon post) is

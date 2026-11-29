@@ -168,10 +168,14 @@ class Places:
 
     # ── Place factory ───────────────────────────────────────────────────
 
-    async def at(self, lat: float, lng: float) -> Place:
+    async def at(
+        self, lat: float, lng: float, *, snap: bool = True, name: str = ""
+    ) -> Place:
         """The Place object for a coordinate pair (e.g. a clicked spot on the
         map), loaded with its reviews from the DB. The manager passes its
-        configured bucket precision straight into the Place.
+        configured bucket precision straight into the Place. ``name`` is the
+        place's display name — part of the place identity together with the
+        bucket (see Place.place_key).
 
         The coordinates are first snapped to the nearest reviewable place —
         the OSM candidate within the search radius — so the same POI always
@@ -179,11 +183,17 @@ class Places:
         search-result coordinates, a raw map click, or the candidate's own
         can differ by a few meters and otherwise cross a bucket boundary
         (two "places", two reviews for one restaurant). OSM lookup failures
-        fall back to the raw coordinates."""
-        top = await self.nearest_poi(lat, lng)
-        if top is not None:
-            lat, lng = top["lat"], top["lon"]
-        p = Place(self.decimals, lat, lng)
+        fall back to the raw coordinates.
+
+        With ``snap=False`` the coordinates are used as-is — for federated
+        posts, whose location coordinates are already the canonical point of
+        the named place (a city centroid must not move to a street address
+        a few meters away)."""
+        if snap:
+            top = await self.nearest_poi(lat, lng)
+            if top is not None:
+                lat, lng = top["lat"], top["lon"]
+        p = Place(self.decimals, lat, lng, name=name)
         p.reviews = await p.reviews_at()
         return p
 
@@ -463,6 +473,49 @@ class Places:
             self._cache.clear()
         self._cache[key] = (time.monotonic(), out)
         return out
+
+    async def resolve_named_location(
+        self,
+        name: str,
+        lat: float,
+        lng: float,
+        max_distance_m: float = 2000.0,
+    ) -> tuple[float, float] | None:
+        """Resolve a federated post's location *name* via a Nominatim search
+        and return the canonical OSM point of the closest match — but only
+        when it is within ``max_distance_m`` of the post's own coordinates.
+
+        Federation partners use their own gazetteers whose coordinates can
+        differ from OSM's (Pixelfed's "Renens" sits ~660 m from the OSM town
+        node), which would place a city-level post at a different point than
+        the map search shows. Snapping to the OSM point merges the post with
+        the place users see. Returns None when the name is empty, the lookup
+        fails, or no match is close enough (the post keeps its own
+        coordinates).
+        """
+        name = name.strip()
+        if not name:
+            return None
+        try:
+            data = await self._nominatim_data(
+                "/search", {"q": name, "format": "json", "limit": 5}
+            )
+        except HTTPException:
+            return None
+        if not isinstance(data, list):
+            return None
+        best: tuple[float, float] | None = None
+        best_d = max_distance_m
+        for hit in data:
+            try:
+                hlat, hlng = float(hit["lat"]), float(hit["lon"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            d = _haversine_m(lat, lng, hlat, hlng)
+            if d <= best_d:
+                best = (hlat, hlng)
+                best_d = d
+        return best
 
     async def nearest_poi(
         self, lat: float, lon: float, radius: float | None = None

@@ -10,7 +10,9 @@ export interface ReviewPlace {
   name: string;
   address: string;
   reviews: Review[];
-  avgRating: number;
+  /** Average over the rated reviews only; null when none are rated
+   *  (e.g. a place with only federated photo posts). */
+  avgRating: number | null;
 }
 
 /**
@@ -28,12 +30,23 @@ export function configurePlaceDecimals(decimals: number): void {
 }
 
 /**
- * Bucket key for "same place": coordinates to `placeDecimals` decimal
- * places, which covers reviews posted via place search (identical
- * Nominatim coordinates) and nearby map clicks.
+ * Normalize a place name for identity comparisons — mirrors the server's
+ * normalize_place_name: collapse whitespace, strip, lowercase.
  */
-export function placeKey(lat: number, lng: number): string {
-  return `${lat.toFixed(placeDecimals)},${lng.toFixed(placeDecimals)}`;
+export function normalizePlaceName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Key for "same place": coordinates to `placeDecimals` decimal places plus
+ * the normalized place name — identity is location *and* name, so two
+ * different venues in the same ~11 m bucket stay separate places (matches
+ * the server's Place.place_key).
+ */
+export function placeKey(lat: number, lng: number, name = ""): string {
+  const coords = `${lat.toFixed(placeDecimals)},${lng.toFixed(placeDecimals)}`;
+  const norm = normalizePlaceName(name);
+  return norm ? `${coords}:${norm}` : coords;
 }
 
 /**
@@ -88,14 +101,44 @@ export function addressDetailsFromTags(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** All reviews at the same place as the given point. */
+/** All reviews at the same place as the given point (bucket + name). */
 export function reviewsAtPlace(
   reviews: Review[],
   lat: number,
   lng: number,
+  name = "",
 ): Review[] {
-  const key = placeKey(lat, lng);
-  return reviews.filter((r) => placeKey(r.latitude, r.longitude) === key);
+  const key = placeKey(lat, lng, name);
+  return reviews.filter((r) => placeKey(r.latitude, r.longitude, r.place_name) === key);
+}
+
+/**
+ * The review nearest to a point, within ``maxMeters`` (approximate flat-earth
+ * meters-per-degree conversion) — or undefined when none is close. Used to
+ * route map clicks near a review's marker to that review's place instead of
+ * snapping to a fresh POI (a marker is much wider than one ~11 m bucket).
+ */
+export function nearestReview(
+  reviews: Review[],
+  lat: number,
+  lng: number,
+  maxMeters = 30,
+): Review | undefined {
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
+  let best: Review | undefined;
+  let bestD = maxMeters;
+  for (const r of reviews) {
+    const d = Math.hypot(
+      (r.latitude - lat) * mPerDegLat,
+      (r.longitude - lng) * mPerDegLng,
+    );
+    if (d <= bestD) {
+      best = r;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /** Running totals while grouping reviews into a place. */
@@ -104,6 +147,7 @@ interface PlaceGroup {
   latSum: number;
   lngSum: number;
   ratingSum: number;
+  ratedCount: number;
   /** Non-empty place name → how many reviews in the group use it. */
   names: Map<string, number>;
   address: string;
@@ -116,7 +160,7 @@ interface PlaceGroup {
 export function groupReviewsByPlace(reviews: Review[]): ReviewPlace[] {
   const groups = new Map<string, PlaceGroup>();
   for (const r of reviews) {
-    const key = placeKey(r.latitude, r.longitude);
+    const key = placeKey(r.latitude, r.longitude, r.place_name);
     let g = groups.get(key);
     if (!g) {
       g = {
@@ -124,6 +168,7 @@ export function groupReviewsByPlace(reviews: Review[]): ReviewPlace[] {
         latSum: 0,
         lngSum: 0,
         ratingSum: 0,
+        ratedCount: 0,
         names: new Map(),
         address: "",
       };
@@ -132,7 +177,12 @@ export function groupReviewsByPlace(reviews: Review[]): ReviewPlace[] {
     g.reviews.push(r);
     g.latSum += r.latitude;
     g.lngSum += r.longitude;
-    g.ratingSum += r.rating;
+    // Only rated reviews count toward the average — unrated federated
+    // posts (e.g. Pixelfed photos) carry a placeholder rating.
+    if (r.has_rating) {
+      g.ratingSum += r.rating;
+      g.ratedCount += 1;
+    }
     const name = r.place_name.trim();
     if (name) g.names.set(name, (g.names.get(name) ?? 0) + 1);
     if (!g.address && r.place_address) g.address = r.place_address;
@@ -148,7 +198,7 @@ export function groupReviewsByPlace(reviews: Review[]): ReviewPlace[] {
       name,
       address: g.address,
       reviews: g.reviews,
-      avgRating: g.ratingSum / n,
+      avgRating: g.ratedCount > 0 ? g.ratingSum / g.ratedCount : null,
     };
   });
 }

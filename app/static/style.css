@@ -48,5 +48,12 @@ body {
 }
 .review-detail-card h1 { margin-top: 0; }
 .review-detail-card .rating { color: var(--star); font-size: 1.2rem; }
+.review-detail-card .attachment img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius-sm);
+  display: block;
+  margin: 8px 0;
+}
 .review-detail-card .coords { color: var(--text-secondary); font-size: 0.875rem; }
 .review-detail-card .actor-server { color: var(--text-secondary); }

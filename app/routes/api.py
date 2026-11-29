@@ -287,8 +287,9 @@ async def api_create_review(
 
     # Materialize the place object for the clicked coordinates (loaded with
     # its reviews from the DB) and add the review on it — one review per
-    # actor per place is enforced there (AlreadyReviewed → 409).
-    p = await places.at(payload.latitude, payload.longitude)
+    # actor per place is enforced there (AlreadyReviewed → 409). The place
+    # identity is bucket + name, so the submitted place_name is passed along.
+    p = await places.at(payload.latitude, payload.longitude, name=payload.place_name)
     try:
         review = await p.add_review(
             actor,
@@ -354,7 +355,7 @@ async def api_update_review(
     # Edit through the place object for the target coordinates — the edit
     # must not move the review onto a place where the author already has a
     # different review (one review per actor per place still holds).
-    p = await places.at(payload.latitude, payload.longitude)
+    p = await places.at(payload.latitude, payload.longitude, name=payload.place_name)
     at_place = p.review_by(actor["id"])
     if at_place is not None and at_place["id"] != review_id:
         return JSONResponse(
@@ -466,7 +467,10 @@ async def api_bootstrap(
     existing = await get_actor_by_username(username)
     if existing:
         return JSONResponse(
-            {"status": "exists", "actor": actor_to_ap(existing).model_dump(by_alias=True)}
+            {
+                "status": "exists",
+                "actor": actor_to_ap(existing).model_dump(by_alias=True),
+            }
         )
 
     # One-time setup only: once any local account exists, bootstrap refuses —
@@ -481,7 +485,9 @@ async def api_bootstrap(
         display_name=display_name,
         password_hash=hash_password(password) if password else None,
     )
-    return JSONResponse({"status": "created", "actor": actor_to_ap(actor).model_dump(by_alias=True)})
+    return JSONResponse(
+        {"status": "created", "actor": actor_to_ap(actor).model_dump(by_alias=True)}
+    )
 
 
 # ── helpers ─────────────────────────────────────────────────────────────

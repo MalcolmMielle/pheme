@@ -488,6 +488,25 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
   font-weight: 700;
   color: var(--text-strong);
 }
+/* Attached media of a federated post (e.g. a Pixelfed photo). */
+.review-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.review-attachment-img {
+  max-height: 140px;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  display: block;
+}
+.review-attachment-link {
+  font-size: 0.8125rem;
+  margin-top: 4px;
+  word-break: break-all;
+}
 .review-card .snippet {
   font-size: 0.8125rem;
   color: var(--text-secondary);

@@ -3,6 +3,14 @@
 /** Review list scope: everything, own + followed actors, or local server only. */
 export type ReviewScope = "all" | "following" | "local";
 
+/** One attachment of a federated post (e.g. a Pixelfed photo). */
+export interface ReviewAttachment {
+  type?: string;
+  mediaType?: string;
+  url: string;
+  name?: string;
+}
+
 /** A review as returned by `GET /api/reviews`. */
 export interface Review {
   id: number;
@@ -10,6 +18,11 @@ export interface Review {
   ap_id: string;
   content: string;
   rating: number;
+  /** False for federated posts that carried no rating (e.g. Pixelfed photos) —
+   *  `rating` is then only a placeholder; don't render stars. */
+  has_rating: boolean;
+  /** Attached media (images, …) of a federated post; empty for local reviews. */
+  attachments: ReviewAttachment[];
   latitude: number;
   longitude: number;
   place_name: string;

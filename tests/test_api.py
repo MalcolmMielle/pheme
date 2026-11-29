@@ -586,6 +586,49 @@ class TestOneReviewPerPlace(AsyncTestCase):
         resp = await self.client.get("/api/reviews")
         assert len(resp.json()) == 2
 
+    async def test_same_bucket_different_name_is_a_different_place(self):
+        """Place identity is bucket + name: the same coordinates with a
+        different place_name are a different place (allowed), while the same
+        bucket with the same name is the same place (409)."""
+        await self.register_user()
+        resp = await self.client.post(
+            "/api/reviews",
+            json={
+                "content": "coffee",
+                "rating": 4,
+                "latitude": 37.0,
+                "longitude": -122.0,
+                "place_name": "Cafe",
+            },
+        )
+        assert resp.status_code == 200
+        # Same bucket, different name → different place, allowed.
+        resp = await self.client.post(
+            "/api/reviews",
+            json={
+                "content": "beer",
+                "rating": 3,
+                "latitude": 37.0,
+                "longitude": -122.0,
+                "place_name": "Bar",
+            },
+        )
+        assert resp.status_code == 200
+        # Same bucket, same name (case-insensitive) → same place → 409.
+        resp = await self.client.post(
+            "/api/reviews",
+            json={
+                "content": "again",
+                "rating": 5,
+                "latitude": 37.00001,
+                "longitude": -122.0,
+                "place_name": "cafe",
+            },
+        )
+        assert resp.status_code == 409
+        resp = await self.client.get("/api/reviews")
+        assert len(resp.json()) == 2
+
     async def test_different_actor_same_place_is_allowed(self):
         """Federated/other actors can legitimately share coordinates — that
         is not a duplicate; only the same actor twice at one place is."""

@@ -241,9 +241,10 @@ function LocateButton({
  * The inner `marker-pin` div carries the pop-in animation (Leaflet owns the
  * outer element's transform for positioning).
  */
-function markerIcon(avgRating: number): DivIcon {
-  const label = formatRating(avgRating);
-  const color = ratingColor(avgRating);
+function markerIcon(avgRating: number | null): DivIcon {
+  // Unrated place (only federated posts without a rating): neutral pin, no label.
+  const label = avgRating == null ? "" : formatRating(avgRating);
+  const color = avgRating == null ? "#5b5bd6" : ratingColor(avgRating);
   // Key by color AND label: the label keeps one decimal ("4.5") while the
   // color uses the nearest whole star, so 4.49 and 4.51 share a label but
   // get different colors.
@@ -402,11 +403,20 @@ function PlaceMarker({
       <>
         <strong>{place.name || "Unnamed place"}</strong>
         <br />
-        <Stars value={place.avgRating} size={13} />{" "}
-        <small>
-          {formatRating(place.avgRating)} avg · {place.reviews.length} review
-          {place.reviews.length !== 1 ? "s" : ""}
-        </small>
+        {place.avgRating != null && (
+          <>
+            <Stars value={place.avgRating} size={13} />{" "}
+            <small>
+              {formatRating(place.avgRating)} avg · {place.reviews.length}{" "}
+              review{place.reviews.length !== 1 ? "s" : ""}
+            </small>
+          </>
+        )}
+        {place.avgRating == null && (
+          <small>
+            {place.reviews.length} review{place.reviews.length !== 1 ? "s" : ""}
+          </small>
+        )}
         {!formOpen && (
           <button
             type="button"
@@ -513,7 +523,9 @@ export default function MapView({
   // reviewed place — don't draw a second marker on top.
   const showSearchMarker =
     searchMarker != null &&
-    !places.some((p) => p.key === placeKey(searchMarker.lat, searchMarker.lng));
+    !places.some(
+      (p) => p.key === placeKey(searchMarker.lat, searchMarker.lng, searchMarker.name),
+    );
 
   // Memoized so the draggable marker isn't snapped back mid-drag.
   const draftPos = useMemo<[number, number] | null>(

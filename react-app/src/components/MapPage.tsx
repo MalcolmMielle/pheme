@@ -17,6 +17,7 @@ import {
   addressDetailsFromTags,
   addressFromTags,
   humanizeTag,
+  nearestReview,
   reviewsAtPlace,
 } from "../places";
 import MapView from "./MapView";
@@ -349,6 +350,14 @@ export default function MapPage({
           }
           setSelectedPlace((p) => {
             if (!p || p.lat !== lat || p.lng !== lng) return p;
+            // Opened from an existing review/marker: keep the review's own
+            // coordinates and name. Reviews live in the bucket of their own
+            // coordinates — snapping to a nearby POI would look up a
+            // different bucket and hide the review (e.g. a city-level
+            // federated post snapped onto a street address).
+            if (target === "review") {
+              return { ...p, addressDetails: result.address_details };
+            }
             // When the candidate list appears, auto-select the first (closest)
             // element: the marker moves to it and the panel names that exact
             // place. For a road this snaps to its canonical (centroid) point,
@@ -480,13 +489,31 @@ export default function MapPage({
    * reverse geocode resolves. The spot is already in view, so the map
    * doesn't need to move.
    */
-  const onMapSelect = useCallback((lat: number, lng: number) => {
-    const coords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    setSelectedPlace({ lat, lng, name: coords, address: coords });
-    setPoiCandidates([]);
-    setPoiBaseAddress("");
-    setPendingGeocode({ lat, lng, target: "place" });
-  }, []);
+  const onMapSelect = useCallback(
+    (lat: number, lng: number) => {
+      // A click near an existing review opens that review's place (with its
+      // reviews) instead of snapping to a fresh POI — otherwise a click at a
+      // review's marker can open a nearby POI panel with an empty list (e.g.
+      // a city-level federated post next to a street address). A marker is
+      // much wider than one ~11 m bucket, so match by distance, not bucket.
+      const hit = nearestReview(reviews, lat, lng, 30);
+      if (hit) {
+        selectPlace({
+          lat: hit.latitude,
+          lng: hit.longitude,
+          name: hit.place_name,
+          address: hit.place_address,
+        });
+        return;
+      }
+      const coords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      setSelectedPlace({ lat, lng, name: coords, address: coords });
+      setPoiCandidates([]);
+      setPoiBaseAddress("");
+      setPendingGeocode({ lat, lng, target: "place" });
+    },
+    [reviews, selectPlace],
+  );
 
   /** Submit the review form (create, or update when editing). Returns success
    *  or an error message. */
@@ -743,7 +770,12 @@ export default function MapPage({
         {panelPlace ? (
           <PlacePanel
             place={panelPlace}
-            reviews={reviewsAtPlace(reviews, panelPlace.lat, panelPlace.lng)}
+            reviews={reviewsAtPlace(
+              reviews,
+              panelPlace.lat,
+              panelPlace.lng,
+              panelPlace.name,
+            )}
             candidates={poiCandidates}
             baseAddress={poiBaseAddress}
             onSelectCandidate={onSelectCandidate}

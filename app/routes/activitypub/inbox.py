@@ -182,6 +182,41 @@ def _note_place_name(obj: dict[str, Any]) -> str:
     return name
 
 
+def _note_attachments(obj: dict[str, Any], limit: int = 4) -> list[dict[str, Any]]:
+    """The Note's attachments as normalized [{type, mediaType, url, name}]
+    dicts — from the standard ``attachment`` list (Pixelfed/Mastodon photos)
+    or a single ``image``/``icon``. Entries need a ``url`` to be useful."""
+    raw = obj.get("attachment", [])
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raw = []
+    for single in ("image", "icon"):
+        v = obj.get(single)
+        if isinstance(v, str):
+            raw.append({"type": "Image", "url": v})
+        elif isinstance(v, dict):
+            raw.append(v)
+    out: list[dict[str, Any]] = []
+    for a in raw:
+        if not isinstance(a, dict):
+            continue
+        url = a.get("url")
+        if not isinstance(url, str) or not url:
+            continue
+        out.append(
+            {
+                "type": a.get("type", "Image"),
+                "mediaType": a.get("mediaType", ""),
+                "url": url,
+                "name": a.get("name", ""),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def _handle_create(
     activity: dict[str, Any], sender_actor: dict[str, Any]
 ) -> JSONResponse:
@@ -207,10 +242,24 @@ async def _handle_create(
         logger.warning("Rejecting Create %s: %s", ap_id, location)
         return JSONResponse({"status": "ignored", "reason": location}, status_code=400)
     latitude, longitude = location
+    place_name = _note_place_name(obj)
+
+    # A federated location's name can resolve to a canonical OSM place whose
+    # point differs from the sender's own gazetteer coordinates (Pixelfed's
+    # "Renens" centroid sits ~660 m from the OSM town node) — snap to the OSM
+    # point when the name match is close, so the post lands on the same place
+    # the map search shows.
+    if place_name:
+        resolved = await places.resolve_named_location(place_name, latitude, longitude)
+        if resolved is not None:
+            latitude, longitude = resolved
 
     # One review per actor per place: ignore a second Create from the same
-    # sender at the same coordinates (different ap_id, same place bucket).
-    p = await places.at(latitude, longitude)
+    # sender at the same place (different ap_id, same bucket + name).
+    # No POI snap: federated posts are stored at their own coordinates (a
+    # city-level location keeps the city's point), so the place check must
+    # run on those raw coordinates and the note's place name.
+    p = await places.at(latitude, longitude, snap=False, name=place_name)
     if p.review_by(sender_actor["id"]) is not None:
         logger.info(
             "Ignoring Create %s — %s already reviewed this place",
@@ -229,12 +278,16 @@ async def _handle_create(
         actor_id=sender_actor["id"],
         ap_id=ap_id,
         content=obj.get("content", ""),
+        # A post without a rating (e.g. a Pixelfed photo) is stored with the
+        # placeholder 3 but flagged has_rating=0, so the UI shows no stars.
         rating=int(obj.get("rating", 3)),
         latitude=latitude,
         longitude=longitude,
-        place_name=_note_place_name(obj),
+        place_name=place_name,
         place_address=obj.get("placeAddress", ""),
         created_at=created_at,
+        attachments=_note_attachments(obj),
+        has_rating="rating" in obj,
     )
 
     logger.info("Stored federated review %s", ap_id)
@@ -276,14 +329,22 @@ async def _handle_update(
         logger.warning("Rejecting Update %s: %s", ap_id, location)
         return JSONResponse({"status": "ignored", "reason": location}, status_code=400)
     latitude, longitude = location
+    place_name = _note_place_name(obj)
+    # Same name-based canonicalization as on Create — see _handle_create.
+    if place_name:
+        resolved = await places.resolve_named_location(place_name, latitude, longitude)
+        if resolved is not None:
+            latitude, longitude = resolved
 
     await review.save(
         content=obj.get("content", ""),
         rating=int(obj.get("rating", 3)),
         latitude=latitude,
         longitude=longitude,
-        place_name=_note_place_name(obj),
+        place_name=place_name,
         place_address=obj.get("placeAddress", ""),
+        attachments=_note_attachments(obj),
+        has_rating="rating" in obj,
     )
     logger.info("Updated federated review %s (via Update activity)", ap_id)
     return JSONResponse({"status": "updated"})

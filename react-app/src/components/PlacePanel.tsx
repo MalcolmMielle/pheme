@@ -62,10 +62,10 @@ export default function PlacePanel({
   onSelectActor,
   onClose,
 }: PlacePanelProps) {
-  const avg =
-    reviews.length > 0
-      ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
-      : null;
+  // Average over rated reviews only — unrated federated posts carry a
+  // placeholder rating and must not skew it.
+  const rated = reviews.filter((r) => r.has_rating);
+  const avg = rated.length > 0 ? rated.reduce((sum, r) => sum + r.rating, 0) / rated.length : null;
   /** The logged-in user's own review at this place, if they have one. */
   const myReview = user ? reviews.find((r) => r.actor_id === user.id) : undefined;
   /**
@@ -227,31 +227,31 @@ export default function PlacePanel({
             })}
           </div>
         )}
+        {!picking && avg != null && (
+          <div className="place-panel-avg">
+            <Stars value={avg} size={16} />{" "}
+            <small>
+              {formatRating(avg)} avg · {reviews.length} review
+              {reviews.length !== 1 ? "s" : ""}
+            </small>
+          </div>
+        )}
         {!picking &&
-          (avg != null ? (
-            <>
-              <div className="place-panel-avg">
-                <Stars value={avg} size={16} />{" "}
-                <small>
-                  {formatRating(avg)} avg · {reviews.length} review
-                  {reviews.length !== 1 ? "s" : ""}
-                </small>
-              </div>
-              <div className="review-list">
-                {reviews.map((r) => (
-                  <ReviewCard
-                    key={r.id}
-                    review={r}
-                    showPlace={false}
-                    showRatingNum={false}
-                    showCoords
-                    canDelete={!!user && (user.is_admin || r.actor_id === user.id)}
-                    onDelete={onDeleteReview}
-                    onSelectActor={onSelectActor}
-                  />
-                ))}
-              </div>
-            </>
+          (reviews.length > 0 ? (
+            <div className="review-list">
+              {reviews.map((r) => (
+                <ReviewCard
+                  key={r.id}
+                  review={r}
+                  showPlace={false}
+                  showRatingNum={false}
+                  showCoords
+                  canDelete={!!user && (user.is_admin || r.actor_id === user.id)}
+                  onDelete={onDeleteReview}
+                  onSelectActor={onSelectActor}
+                />
+              ))}
+            </div>
           ) : (
             <div className="empty-state place-empty">
             <svg

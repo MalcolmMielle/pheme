@@ -8,6 +8,7 @@ required (JSON responses). ``SELECT_JOINED`` is the row query and lives on
 the class.
 """
 
+import json
 from typing import Any
 
 from app.db.connection import get_db
@@ -38,8 +39,19 @@ class Review:
             raise AttributeError(name) from None
 
     def to_dict(self) -> dict[str, Any]:
-        """The row as a plain dict (for JSON responses)."""
-        return dict(self.row)
+        """The row as a plain dict (for JSON responses): the attachments JSON
+        column is parsed to a list and has_rating normalised to a bool."""
+        d = dict(self.row)
+        raw = d.get("attachments")
+        if isinstance(raw, str):
+            try:
+                d["attachments"] = json.loads(raw)
+            except json.JSONDecodeError:
+                d["attachments"] = []
+        elif raw is None:
+            d["attachments"] = []
+        d["has_rating"] = bool(d.get("has_rating", 1))
+        return d
 
     async def save(
         self,
@@ -50,14 +62,18 @@ class Review:
         longitude: float,
         place_name: str = "",
         place_address: str = "",
+        attachments: list[dict[str, Any]] | None = None,
+        has_rating: bool | None = None,
     ) -> bool:
         """Persist edits to this review's editable fields and refresh this
         object in place (with actor info). Returns False when the row no
-        longer exists."""
+        longer exists. ``attachments``/``has_rating`` update the row only when
+        given (federated Updates may change them)."""
         db = await get_db()
         cursor = await db.execute(
             """UPDATE reviews SET content = ?, rating = ?, latitude = ?,
-               longitude = ?, place_name = ?, place_address = ?
+               longitude = ?, place_name = ?, place_address = ?,
+               attachments = ?, has_rating = ?
                WHERE id = ?""",
             (
                 content,
@@ -66,6 +82,12 @@ class Review:
                 longitude,
                 place_name,
                 place_address,
+                json.dumps(attachments)
+                if attachments is not None
+                else self.row.get("attachments", "[]"),
+                (1 if has_rating else 0)
+                if has_rating is not None
+                else self.row.get("has_rating", 1),
                 self.row["id"],
             ),
         )

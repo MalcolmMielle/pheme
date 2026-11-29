@@ -6,7 +6,16 @@
   <div class="review-detail-card">
     <h1>{{ review.place_name or "Unnamed place" }}</h1>
     <p class="address">{{ review.place_address }}</p>
+    {% if review.has_rating %}
     <div class="rating">{% for i in range(review.rating) %}★{% endfor %}{% for i in range(5 - review.rating) %}☆{% endfor %}</div>
+    {% endif %}
+    {% for att in attachments %}
+    {% if att.mediaType and att.mediaType.startswith("image/") or att.type == "Image" %}
+    <p class="attachment"><a href="{{ att.url }}"><img src="{{ att.url }}" alt="{{ att.name or 'attached image' }}" loading="lazy" /></a></p>
+    {% else %}
+    <p class="attachment"><a href="{{ att.url }}">{{ att.name or att.url }}</a></p>
+    {% endif %}
+    {% endfor %}
     <p class="content">{{ review.content }}</p>
     <p class="meta">
       by <strong>{{ review.display_name or review.username }}</strong>{% if actor_domain %} <span class="actor-server">@{{ actor_domain }}</span>{% endif %}
