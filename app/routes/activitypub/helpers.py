@@ -70,6 +70,35 @@ def sqlite_from_iso8601(value: str) -> str | None:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _review_note(
+    actor: dict[str, Any], review: Review, published: str
+) -> dict[str, Any]:
+    """The Note object for a review: Pheme's top-level ``latitude`` /
+    ``longitude`` / ``rating`` / ``placeName`` fields, plus the
+    ActivityStreams-standard ``location`` Place so generic fediverse software
+    (and our own inbox, see _note_location) can read the coordinates."""
+    location: dict[str, Any] = {
+        "type": "Place",
+        "latitude": review["latitude"],
+        "longitude": review["longitude"],
+    }
+    if review["place_name"]:
+        location["name"] = review["place_name"]
+    return {
+        "id": review["ap_id"],
+        "type": "Note",
+        "attributedTo": actor["actor_uri"],
+        "content": review["content"],
+        "latitude": review["latitude"],
+        "longitude": review["longitude"],
+        "rating": review["rating"],
+        "placeName": review["place_name"],
+        "placeAddress": review["place_address"],
+        "location": location,
+        "published": published,
+    }
+
+
 def build_create_activity(actor: dict[str, Any], review: Review) -> dict[str, Any]:
     """Build the Create activity wrapping a review (Note) — used both when
     fanning out a new review to followers and when rendering the outbox."""
@@ -82,18 +111,7 @@ def build_create_activity(actor: dict[str, Any], review: Review) -> dict[str, An
         "published": published,
         "to": ["https://www.w3.org/ns/activitystreams#Public"],
         "cc": [actor["followers_uri"]],
-        "object": {
-            "id": ap_id,
-            "type": "Note",
-            "attributedTo": actor["actor_uri"],
-            "content": review["content"],
-            "latitude": review["latitude"],
-            "longitude": review["longitude"],
-            "rating": review["rating"],
-            "placeName": review["place_name"],
-            "placeAddress": review["place_address"],
-            "published": published,
-        },
+        "object": _review_note(actor, review, published),
     }
 
 
@@ -111,18 +129,7 @@ def build_update_activity(actor: dict[str, Any], review: Review) -> dict[str, An
         "published": published,
         "to": ["https://www.w3.org/ns/activitystreams#Public"],
         "cc": [actor["followers_uri"]],
-        "object": {
-            "id": ap_id,
-            "type": "Note",
-            "attributedTo": actor["actor_uri"],
-            "content": review["content"],
-            "latitude": review["latitude"],
-            "longitude": review["longitude"],
-            "rating": review["rating"],
-            "placeName": review["place_name"],
-            "placeAddress": review["place_address"],
-            "published": published,
-        },
+        "object": _review_note(actor, review, published),
     }
 
 

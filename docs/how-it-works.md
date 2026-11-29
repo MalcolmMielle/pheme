@@ -16,7 +16,7 @@ authority, no paid API keys, no vendor lock-in.
 | **Inbox** | Where remote servers POST activities for *this* actor | `POST /actor/{username}/inbox` |
 | **Outbox** | Where *this* actor's activities are published | `GET /actor/{username}/outbox` |
 | **HTTP Signatures** | Every federated delivery is RSA-SHA256-signed; the receiver verifies with the sender's public key | `Signature` header |
-| **Review** | An ActivityStreams `Note` with extra location fields (`latitude`, `longitude`, `rating`, `placeName`) | Embedded in `Create` activities |
+| **Review** | An ActivityStreams `Note` with location + rating: top-level `latitude`/`longitude`/`rating`/`placeName` fields plus the standard `location` Place (so e.g. a Mastodon follower's server sees the post's coordinates); incoming Notes without any coordinates are ignored — they aren't reviews | Embedded in `Create` activities |
 
 **Federation flow in one picture:**
 
@@ -51,6 +51,6 @@ Users on Server B and C now see Alice's review on their maps
 | **Federation** | ActivityPub (hand-rolled) | HTTP Signatures, WebFinger, Actor model |
 | **HTTP client** | httpx | Async outbound requests for federation + Nominatim proxy |
 | **Crypto** | cryptography | RSA key generation, SHA256 signing |
-| **Testing** | unittest (275 tests) | Endpoint, database, signing and auth-flow coverage |
+| **Testing** | unittest (279 tests) | Endpoint, database, signing and auth-flow coverage |
 | **Linting** | ruff + basedpyright | Fast lint/format + static type checking |
 | **CI** | Forgejo Actions (`node:22`) | unittest suite, ruff, basedpyright and the React build on push + PRs; on `v*` tag pushes: Forgejo release (source snapshot) + PyPI publish |

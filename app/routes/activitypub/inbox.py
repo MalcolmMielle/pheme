@@ -3,6 +3,10 @@ Inbox endpoint and activity handlers.
 
 Receives activities from remote servers: Create (new review), Update (edited
 review), Follow, Accept, Delete, and Undo.
+
+A review Note must carry coordinates — Pheme's top-level latitude/longitude
+fields or the ActivityStreams-standard ``location`` Place. Notes without any
+location (e.g. plain Mastodon posts) are rejected, not stored at (0, 0).
 """
 
 import json
@@ -94,11 +98,12 @@ async def post_inbox(username: str, request: Request) -> JSONResponse:
 
 
 def _invalid_note_reason(obj: dict[str, Any]) -> str | None:
-    """Validate the Note fields of a federated Create activity.
+    """Validate the non-location fields of a federated Note.
 
     Returns a reason string when the object must be rejected. Without this,
     e.g. rating=99 trips the DB CHECK constraint and the insert silently
-    fails while the inbox still reports "created".
+    fails while the inbox still reports "created". Location is validated
+    separately by _note_location.
     """
     for name in ("content", "placeName", "placeAddress"):
         if not isinstance(obj.get(name, ""), str):
@@ -111,15 +116,44 @@ def _invalid_note_reason(obj: dict[str, Any]) -> str | None:
         or not 1 <= rating <= 5
     ):
         return "rating must be a whole number 1-5"
-    for name, lo, hi in (("latitude", -90.0, 90.0), ("longitude", -180.0, 180.0)):
-        value = obj.get(name, 0.0)
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not lo <= value <= hi
-        ):
-            return f"{name} must be a number between {lo} and {hi}"
     return None
+
+
+def _note_location(obj: dict[str, Any]) -> tuple[float, float] | str:
+    """Extract (latitude, longitude) from a federated Note.
+
+    Accepts Pheme's top-level ``latitude``/``longitude`` fields or the
+    ActivityStreams-standard ``location`` Place — whichever carries valid
+    coordinates. Returns a reason string when the Note has none: a Note
+    without a location is not a review and must not be stored at (0, 0).
+    """
+    sources = [obj]
+    loc = obj.get("location")
+    if isinstance(loc, dict):
+        sources.append(loc)
+    for source in sources:
+        lat, lng = source.get("latitude"), source.get("longitude")
+        if (
+            isinstance(lat, (int, float))
+            and not isinstance(lat, bool)
+            and isinstance(lng, (int, float))
+            and not isinstance(lng, bool)
+        ):
+            if -90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0:
+                return float(lat), float(lng)
+            return "latitude/longitude out of range"
+    return "no location"
+
+
+def _note_place_name(obj: dict[str, Any]) -> str:
+    """The Note's place name: Pheme's ``placeName``, falling back to the
+    standard ``location.name`` of a Place."""
+    name = obj.get("placeName", "")
+    if not name:
+        loc = obj.get("location")
+        if isinstance(loc, dict) and isinstance(loc.get("name"), str):
+            name = loc["name"]
+    return name
 
 
 async def _handle_create(
@@ -136,11 +170,15 @@ async def _handle_create(
         logger.warning("Rejecting Create %s: %s", ap_id, reason)
         return JSONResponse({"status": "ignored", "reason": reason}, status_code=400)
 
+    location = _note_location(obj)
+    if isinstance(location, str):
+        logger.warning("Rejecting Create %s: %s", ap_id, location)
+        return JSONResponse({"status": "ignored", "reason": location}, status_code=400)
+    latitude, longitude = location
+
     # One review per actor per place: ignore a second Create from the same
     # sender at the same coordinates (different ap_id, same place bucket).
-    p = await places.at(
-        float(obj.get("latitude", 0.0)), float(obj.get("longitude", 0.0))
-    )
+    p = await places.at(latitude, longitude)
     if p.review_by(sender_actor["id"]) is not None:
         logger.info(
             "Ignoring Create %s — %s already reviewed this place",
@@ -160,9 +198,9 @@ async def _handle_create(
         ap_id=ap_id,
         content=obj.get("content", ""),
         rating=int(obj.get("rating", 3)),
-        latitude=float(obj.get("latitude", 0.0)),
-        longitude=float(obj.get("longitude", 0.0)),
-        place_name=obj.get("placeName", ""),
+        latitude=latitude,
+        longitude=longitude,
+        place_name=_note_place_name(obj),
         place_address=obj.get("placeAddress", ""),
         created_at=created_at,
     )
@@ -201,12 +239,18 @@ async def _handle_update(
         logger.warning("Rejecting Update %s: %s", ap_id, reason)
         return JSONResponse({"status": "ignored", "reason": reason}, status_code=400)
 
+    location = _note_location(obj)
+    if isinstance(location, str):
+        logger.warning("Rejecting Update %s: %s", ap_id, location)
+        return JSONResponse({"status": "ignored", "reason": location}, status_code=400)
+    latitude, longitude = location
+
     await review.save(
         content=obj.get("content", ""),
         rating=int(obj.get("rating", 3)),
-        latitude=float(obj.get("latitude", 0.0)),
-        longitude=float(obj.get("longitude", 0.0)),
-        place_name=obj.get("placeName", ""),
+        latitude=latitude,
+        longitude=longitude,
+        place_name=_note_place_name(obj),
         place_address=obj.get("placeAddress", ""),
     )
     logger.info("Updated federated review %s (via Update activity)", ap_id)

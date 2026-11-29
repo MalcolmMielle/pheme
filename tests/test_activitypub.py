@@ -12,6 +12,7 @@ from app.db import (
     get_followers,
 )
 from app.reviews import reviews
+from app.routes.activitypub.helpers import build_create_activity
 from tests.base import AsyncTestCase, get_csrf_token
 
 
@@ -356,6 +357,75 @@ class TestInbox(AsyncTestCase):
         assert resp.status_code == 400
         assert not await reviews.exists(note["id"])
 
+    async def test_create_accepts_standard_location_place(self):
+        """A Note with only the ActivityStreams-standard ``location`` Place
+        (no top-level latitude/longitude) is still a review — coordinates and
+        place name come from the Place."""
+        _, priv = await self._make_remote_bob()
+        note = {
+            "id": "https://remote.example/actor/bob/review/loc",
+            "type": "Note",
+            "content": "Nice view",
+            "rating": 4,
+            "location": {
+                "type": "Place",
+                "latitude": 40.7,
+                "longitude": -74.0,
+                "name": "NYC Cafe",
+            },
+            "published": "2026-10-01T12:00:00Z",
+        }
+        resp = await self._post_signed_create(priv, note)
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "created"
+        review = await reviews.by_ap_id(note["id"])
+        assert review is not None
+        assert review["latitude"] == 40.7
+        assert review["longitude"] == -74.0
+        assert review["place_name"] == "NYC Cafe"
+
+    async def test_create_rejects_note_without_location(self):
+        """A Note with no coordinates at all (e.g. a plain Mastodon post) is
+        not a review — rejected, never stored at (0, 0)."""
+        _, priv = await self._make_remote_bob()
+        note = {
+            "id": "https://remote.example/actor/bob/review/noloc",
+            "type": "Note",
+            "content": "just a toot",
+            "rating": 3,
+        }
+        resp = await self._post_signed_create(priv, note)
+        assert resp.status_code == 400
+        assert resp.json()["reason"] == "no location"
+        assert not await reviews.exists(note["id"])
+
+    async def test_update_accepts_standard_location_place(self):
+        """An Update whose Note only has the standard ``location`` Place moves
+        the stored review to those coordinates."""
+        _, priv = await self._make_remote_bob()
+        ap_id = "https://remote.example/actor/bob/review/upd-loc"
+        resp = await self._post_signed_create(priv, self._make_note(ap_id, "ok", 3))
+        assert resp.status_code == 200
+        update = {
+            "id": "https://remote.example/actor/bob/update/loc",
+            "type": "Update",
+            "actor": "https://remote.example/actor/bob",
+            "object": {
+                "id": ap_id,
+                "type": "Note",
+                "content": "moved",
+                "rating": 2,
+                "location": {"type": "Place", "latitude": 51.5, "longitude": -0.12},
+            },
+        }
+        resp = await self._post_signed(priv, update)
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "updated"
+        review = await reviews.by_ap_id(ap_id)
+        assert review is not None
+        assert review["latitude"] == 51.5
+        assert review["longitude"] == -0.12
+
     def _make_note(self, ap_id: str, content: str, rating: int) -> dict:
         return {
             "id": ap_id,
@@ -517,3 +587,37 @@ class TestInbox(AsyncTestCase):
         result = await row.fetchone()
         assert result is not None
         assert result["n"] == 2
+
+
+class TestReviewNoteShape(AsyncTestCase):
+    async def test_create_activity_note_carries_standard_location(self):
+        """Outgoing Create Notes carry the ActivityStreams-standard
+        ``location`` Place next to the top-level fields, so generic fediverse
+        software (e.g. a Mastodon follower's server) can read the coordinates
+        off the post."""
+        await self.client.post(
+            "/api/bootstrap",
+            data={"username": "alice", "display_name": "Alice", "password": "pw123456"},
+        )
+        alice = await get_actor_by_username("alice")
+        assert alice is not None
+        review = await reviews.create(
+            actor_id=alice["id"],
+            ap_id="http://testserver/review/1",
+            content="Great",
+            rating=5,
+            latitude=47.0,
+            longitude=8.0,
+            place_name="Cafe",
+        )
+        note = build_create_activity(alice, review)["object"]
+        assert note["latitude"] == 47.0
+        assert note["longitude"] == 8.0
+        assert note["rating"] == 5
+        assert note["placeName"] == "Cafe"
+        assert note["location"] == {
+            "type": "Place",
+            "latitude": 47.0,
+            "longitude": 8.0,
+            "name": "Cafe",
+        }
