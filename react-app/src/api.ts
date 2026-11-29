@@ -2,6 +2,7 @@
 
 import type {
   AdminUser,
+  FollowerEntry,
   FollowingEntry,
   MapBounds,
   Me,
@@ -88,6 +89,17 @@ export async function fetchMyFollowing(): Promise<FollowingEntry[] | null> {
   if (!resp.ok) throw new Error(`GET /api/me/following failed: ${resp.status}`);
   const data = await resp.json();
   return data.following;
+}
+
+/** The logged-in user's accepted followers, or null when logged out (401). */
+export async function fetchMyFollowers(): Promise<FollowerEntry[] | null> {
+  const resp = await fetch("/api/me/followers", {
+    headers: { Accept: "application/json" },
+  });
+  if (resp.status === 401) return null;
+  if (!resp.ok) throw new Error(`GET /api/me/followers failed: ${resp.status}`);
+  const data = await resp.json();
+  return data.followers;
 }
 
 /** Public profile (identity + reviews) of any actor — `GET /api/users/{id}`,

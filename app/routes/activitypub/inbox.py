@@ -285,12 +285,12 @@ async def _handle_follow(
     if follower_actor:
         await deliver_to_inbox(
             follower_actor["inbox_uri"],
-            accept.model_dump(exclude_none=True),
+            accept.model_dump(exclude_none=True, by_alias=True),
             f"{target_actor['actor_uri']}#main-key",
             target_actor["private_key_pem"],
         )
 
-    return JSONResponse(accept.model_dump(exclude_none=True))
+    return JSONResponse(accept.model_dump(exclude_none=True, by_alias=True))
 
 
 async def _handle_accept(

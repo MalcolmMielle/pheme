@@ -57,6 +57,24 @@ async def get_followers(actor_id: int) -> list[str]:
     return [a["actor_uri"] for a in await _follower_actors(actor_id)]
 
 
+async def get_follower_actors(actor_id: int) -> list[dict[str, Any]]:
+    """Accepted followers of *this* actor, joined with their actor rows.
+
+    Returns ``[{actor_uri, username, display_name}]`` — the follower-side
+    mirror of get_following_actors.
+    """
+    result: list[dict[str, Any]] = []
+    for a in await _follower_actors(actor_id):
+        result.append(
+            {
+                "actor_uri": a["actor_uri"],
+                "username": a["username"],
+                "display_name": a["display_name"] or "",
+            }
+        )
+    return result
+
+
 async def get_follower_inboxes(actor_id: int) -> list[str]:
     """Return inbox URIs of actors that follow *this* actor (for federation fan-out)."""
     return [a["inbox_uri"] for a in await _follower_actors(actor_id)]

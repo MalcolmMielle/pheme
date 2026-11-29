@@ -20,6 +20,7 @@ from app.db import (
     get_actor_by_username,
     get_db,
 )
+from app.models import AP_CONTEXT
 from app.reviews import Review
 
 logger = logging.getLogger("pheme")
@@ -105,6 +106,7 @@ def build_create_activity(actor: dict[str, Any], review: Review) -> dict[str, An
     ap_id = review["ap_id"]
     published = iso8601_from_sqlite(review["created_at"])
     return {
+        "@context": AP_CONTEXT,
         "id": f"{ap_id}/activity",
         "type": "Create",
         "actor": actor["actor_uri"],
@@ -123,6 +125,7 @@ def build_update_activity(actor: dict[str, Any], review: Review) -> dict[str, An
     ap_id = review["ap_id"]
     published = iso8601_from_sqlite(review["created_at"])
     return {
+        "@context": AP_CONTEXT,
         "id": f"{ap_id}/update",
         "type": "Update",
         "actor": actor["actor_uri"],
@@ -139,6 +142,7 @@ def build_delete_activity(actor: dict[str, Any], review: Review) -> dict[str, An
     servers only accept a Delete for a review from its author."""
     ap_id = review["ap_id"]
     return {
+        "@context": AP_CONTEXT,
         "id": f"{ap_id}/delete",
         "type": "Delete",
         "actor": actor["actor_uri"],

@@ -45,7 +45,11 @@ Federation flow in one picture:
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+# JSON-LD context every ActivityPub payload must carry: some servers
+# (Pixelfed) reject activities whose top level has no @context.
+AP_CONTEXT = "https://www.w3.org/ns/activitystreams"
 
 
 # ── helpers ────────────────────────────────────────────────────────────
@@ -62,6 +66,10 @@ def _now() -> str:
 class ASObject(BaseModel):
     """Minimal ActivityStreams 2.0 object."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
+    # Serialised as "@context" (dump with by_alias=True).
+    context: str = Field(default=AP_CONTEXT, alias="@context")
     id: str
     type: str
     published: str = Field(default_factory=_now)
@@ -81,10 +89,14 @@ class Actor(ASObject):
     outbox: str
     followers: str
     following: str
+    # Pheme auto-accepts every Follow in the inbox — advertise that
+    # explicitly: some servers (Pixelfed) treat a *missing*
+    # manuallyApprovesFollowers as locked/private.
+    manuallyApprovesFollowers: bool = False
     publicKey: dict[str, str] = Field(default_factory=dict)
 
     # Used internally — not serialised to JSON-ld.
-    model_config = {"extra": "allow"}
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
 
 
 # ── Activities ──────────────────────────────────────────────────────────

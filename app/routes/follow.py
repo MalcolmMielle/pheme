@@ -14,6 +14,7 @@ from app.activitypub.actor import build_follow_activity
 from app.activitypub.delivery import deliver_to_inbox
 from app.auth import get_current_user
 from app.db import accept_follow, follow_actor, get_actor_by_uri, unfollow_actor
+from app.models import AP_CONTEXT
 from app.routes.activitypub import fetch_remote_actor
 from app.routes.api import _resolve_actor_uri
 
@@ -63,7 +64,7 @@ async def api_follow(
     follow = build_follow_activity(actor["actor_uri"], target_uri)
     delivered = await deliver_to_inbox(
         remote_actor["inbox_uri"],
-        follow.model_dump(exclude_none=True),
+        follow.model_dump(exclude_none=True, by_alias=True),
         f"{actor['actor_uri']}#main-key",
         actor["private_key_pem"],
     )
@@ -115,12 +116,13 @@ async def api_unfollow(
     remote_actor = target_actor
     if remote_actor and remote_actor.get("inbox_uri"):
         undo = {
+            "@context": AP_CONTEXT,
             "id": f"{actor['actor_uri']}/undo/{uuid.uuid4()}",
             "type": "Undo",
             "actor": actor["actor_uri"],
             "to": [target_uri],
             "object": build_follow_activity(actor["actor_uri"], target_uri).model_dump(
-                exclude_none=True
+                exclude_none=True, by_alias=True
             ),
         }
         delivered = await deliver_to_inbox(

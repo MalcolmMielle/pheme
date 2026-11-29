@@ -31,6 +31,7 @@ from app.db.connection import SCHEMA, close_db, get_db, init_db
 from app.db.follows import (
     accept_follow,
     follow_actor,
+    get_follower_actors,
     get_follower_inboxes,
     get_followers,
     get_following,
@@ -68,6 +69,7 @@ __all__ = [
     "follow_actor",
     "accept_follow",
     "get_followers",
+    "get_follower_actors",
     "get_follower_inboxes",
     "get_following",
     "get_following_actors",

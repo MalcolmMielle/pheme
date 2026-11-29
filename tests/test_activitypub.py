@@ -3,6 +3,7 @@
 import json
 import unittest
 
+from app.activitypub.actor import build_follow_activity
 from app.activitypub.signing import generate_keypair, sign_request
 from app.config import config
 from app.db import (
@@ -204,6 +205,47 @@ class TestInbox(AsyncTestCase):
             headers={"Content-Type": "application/activity+json"},
         )
         assert resp.status_code == 404
+
+    async def test_follow_response_accept_has_context(self):
+        """The Accept returned (and delivered) for an inbound Follow must
+        carry a top-level @context — Pixelfed's validator rejects Accept
+        activities without one, which left follows pending on their side."""
+        await self.client.post(
+            "/api/bootstrap",
+            data={"username": "alice", "display_name": "Alice", "password": "pw123456"},
+        )
+        _, priv = await self._make_remote_bob()
+        follow = {
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "id": "https://remote.example/actor/bob/follow/1",
+            "type": "Follow",
+            "actor": "https://remote.example/actor/bob",
+            "object": "http://testserver/actor/alice",
+        }
+        body = json.dumps(follow).encode()
+        signed = sign_request(
+            method="POST",
+            url="http://testserver/actor/alice/inbox",
+            body=body,
+            key_id="https://remote.example/actor/bob#main-key",
+            private_key_pem=priv,
+        )
+        resp = await self.client.post(
+            "/actor/alice/inbox",
+            content=body,
+            headers={
+                "Content-Type": "application/activity+json",
+                "Host": "testserver",
+                "Date": signed["Date"],
+                "Digest": signed["Digest"],
+                "Signature": signed["Signature"],
+            },
+        )
+        assert resp.status_code == 200
+        accept = resp.json()
+        assert accept["type"] == "Accept"
+        assert accept["@context"] == "https://www.w3.org/ns/activitystreams"
+        assert accept["object"]["id"] == follow["id"]
 
     async def test_undo_follow_removes_follower(self):
         """A signed Undo{Follow} must drop the sender from the target's followers."""
@@ -728,3 +770,29 @@ class TestReviewNoteShape(AsyncTestCase):
             "longitude": 8.0,
             "name": "Cafe",
         }
+
+    async def test_outbound_activities_carry_context(self):
+        """Every outbound activity (Create dict, Follow/Accept models) must
+        serialise with a top-level @context — Pixelfed's inbox validator
+        requires it and silently drops activities without one."""
+        await self.client.post(
+            "/api/bootstrap",
+            data={"username": "alice", "display_name": "Alice", "password": "pw123456"},
+        )
+        alice = await get_actor_by_username("alice")
+        assert alice is not None
+        review = await reviews.create(
+            actor_id=alice["id"],
+            ap_id="http://testserver/review/ctx",
+            content="Great",
+            rating=5,
+            latitude=47.0,
+            longitude=8.0,
+        )
+        assert build_create_activity(alice, review)["@context"] == (
+            "https://www.w3.org/ns/activitystreams"
+        )
+        follow = build_follow_activity(alice["actor_uri"], "https://remote.example/bob")
+        assert follow.model_dump(exclude_none=True, by_alias=True)["@context"] == (
+            "https://www.w3.org/ns/activitystreams"
+        )

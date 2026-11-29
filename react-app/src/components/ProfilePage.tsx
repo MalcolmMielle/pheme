@@ -4,6 +4,7 @@ import {
   actorServer,
   avatarColor,
   errorFromResponse,
+  fetchMyFollowers,
   fetchMyFollowing,
   fetchUserProfile,
   unfollowActor,
@@ -13,7 +14,7 @@ import FollowPanel from "./FollowPanel";
 import LogoutButton from "./LogoutButton";
 import ReviewCard from "./ReviewCard";
 import ThemeToggle from "./ThemeToggle";
-import type { FollowingEntry, Me, UserProfile } from "../types";
+import type { FollowerEntry, FollowingEntry, Me, UserProfile } from "../types";
 
 interface ProfilePageProps {
   user: Me;
@@ -23,13 +24,14 @@ interface ProfilePageProps {
 /**
  * Profile page — the logged-in user's account page, rendered at /profile.
  * The "Profile" tab shows what anyone else's profile (/u/<id>) shows —
- * identity card + own reviews — plus one merged Following section (the list
- * and the follow form together). Admins additionally get an "Admin" tab with
- * the admin section. Data comes from /api/me, /api/me/following and
- * /api/users/{id}.
+ * identity card + own reviews — plus a Followers section (who follows you)
+ * and one merged Following section (the list and the follow form together).
+ * Admins additionally get an "Admin" tab with the admin section. Data comes
+ * from /api/me, /api/me/followers, /api/me/following and /api/users/{id}.
  */
 export default function ProfilePage({ user, onBack }: ProfilePageProps) {
   const [following, setFollowing] = useState<FollowingEntry[] | null>(null);
+  const [followers, setFollowers] = useState<FollowerEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** actor_uri currently being unfollowed (disables its button). */
   const [busyUri, setBusyUri] = useState<string | null>(null);
@@ -47,6 +49,19 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
           return;
         }
         setFollowing(data);
+      })
+      .catch((err) => setError((err as Error).message));
+  }, []);
+
+  useEffect(() => {
+    fetchMyFollowers()
+      .then((data) => {
+        if (data === null) {
+          // Session gone — go to the login page.
+          window.location.href = "/login";
+          return;
+        }
+        setFollowers(data);
       })
       .catch((err) => setError((err as Error).message));
   }, []);
@@ -136,6 +151,55 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
               </div>
             </section>
 
+            {error && <div className="form-error">{error}</div>}
+
+            <section className="profile-section">
+              <h2 className="profile-section-title">
+                Followers{" "}
+                <span className="review-count">
+                  {followers === null ? "…" : followers.length}
+                </span>
+              </h2>
+
+              {followers === null ? (
+                <p className="profile-empty">Loading…</p>
+              ) : followers.length === 0 ? (
+                <p className="profile-empty">
+                  No followers yet — when someone follows you, they show up here.
+                </p>
+              ) : (
+                // Same row layout as the following list below (shared
+                // following-* styles), minus the unfollow button.
+                <div className="following-list">
+                  {followers.map((f) => {
+                    const fserver = actorServer(f.actor_uri);
+                    return (
+                      <div className="following-item" key={f.actor_uri}>
+                        <span
+                          className="avatar following-avatar"
+                          style={{
+                            background: avatarColor(f.display_name || f.username),
+                          }}
+                          aria-hidden="true"
+                        >
+                          {(f.display_name || f.username).charAt(0)}
+                        </span>
+                        <span className="following-name">
+                          {f.display_name || f.username}
+                          <span className="following-username">
+                            @{f.username}
+                            {fserver && (
+                              <span className="following-server"> @{fserver}</span>
+                            )}
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
             <section className="profile-section">
               <h2 className="profile-section-title">
                 Following{" "}
@@ -143,8 +207,6 @@ export default function ProfilePage({ user, onBack }: ProfilePageProps) {
                   {following === null ? "…" : following.length}
                 </span>
               </h2>
-
-              {error && <div className="form-error">{error}</div>}
 
               {following === null && !error ? (
                 <p className="profile-empty">Loading…</p>

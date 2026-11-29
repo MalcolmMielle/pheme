@@ -26,7 +26,7 @@ interface UserProfilePageProps {
  * follow/unfollow button (logged-in users, any actor but yourself — local
  * follows are accepted immediately by the server), and their reviews
  * (GET /api/users/{id}). Unlike /profile (the own-account page) there is no
- * following list, follow form, admin panel or logout here.
+ * followers/following list, follow form, admin panel or logout here.
  */
 export default function UserProfilePage({ actorId, user, onBack }: UserProfilePageProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);

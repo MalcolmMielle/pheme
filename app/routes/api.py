@@ -23,6 +23,7 @@ from app.auth import get_current_user, get_session_actor
 from app.db import (
     get_actor_by_id,
     get_actor_by_username,
+    get_follower_actors,
     get_follower_inboxes,
     get_following,
     get_following_actors,
@@ -87,6 +88,16 @@ async def api_me_following(actor: dict = Depends(get_current_user)) -> JSONRespo
     the accounts whose new reviews federate to this server.
     """
     return JSONResponse({"following": await get_following_actors(actor["id"])})
+
+
+@router.get("/api/me/followers")
+async def api_me_followers(actor: dict = Depends(get_current_user)) -> JSONResponse:
+    """The logged-in user's accepted followers, with cached actor details.
+
+    Returns ``{"followers": [{actor_uri, username, display_name}]}`` —
+    the accounts this user's new reviews federate out to.
+    """
+    return JSONResponse({"followers": await get_follower_actors(actor["id"])})
 
 
 @router.get("/api/users/{actor_id}")
@@ -455,7 +466,7 @@ async def api_bootstrap(
     existing = await get_actor_by_username(username)
     if existing:
         return JSONResponse(
-            {"status": "exists", "actor": actor_to_ap(existing).model_dump()}
+            {"status": "exists", "actor": actor_to_ap(existing).model_dump(by_alias=True)}
         )
 
     # One-time setup only: once any local account exists, bootstrap refuses —
@@ -470,7 +481,7 @@ async def api_bootstrap(
         display_name=display_name,
         password_hash=hash_password(password) if password else None,
     )
-    return JSONResponse({"status": "created", "actor": actor_to_ap(actor).model_dump()})
+    return JSONResponse({"status": "created", "actor": actor_to_ap(actor).model_dump(by_alias=True)})
 
 
 # ── helpers ─────────────────────────────────────────────────────────────

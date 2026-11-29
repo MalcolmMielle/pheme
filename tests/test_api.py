@@ -1015,6 +1015,109 @@ class TestMeFollowing(AsyncTestCase):
         }
 
 
+class TestMeFollowers(AsyncTestCase):
+    """GET /api/me/followers — the profile page's followers list."""
+
+    async def _add_remote_follower(
+        self, target_actor_uri: str, username: str = "remotebob"
+    ) -> dict:
+        """Create a cached remote actor that follows *target_actor_uri*."""
+        remote = await create_actor(
+            username=username,
+            display_name="Remote Bob",
+            summary="",
+            private_key_pem="",
+            public_key_pem="",
+            actor_uri=f"https://remote.example/actor/{username}",
+            inbox_uri=f"https://remote.example/actor/{username}/inbox",
+            outbox_uri=f"https://remote.example/actor/{username}/outbox",
+            followers_uri=f"https://remote.example/actor/{username}/followers",
+            following_uri=f"https://remote.example/actor/{username}/following",
+        )
+        assert remote is not None
+        await follow_actor(remote["id"], target_actor_uri)
+        await accept_follow(remote["id"], target_actor_uri)
+        return remote
+
+    async def test_requires_auth(self):
+        resp = await self.client.get("/api/me/followers", headers=JSON_HEADERS)
+        assert resp.status_code == 401
+
+    async def test_empty_when_nobody_follows(self):
+        await self.register_user()
+        resp = await self.client.get("/api/me/followers", headers=JSON_HEADERS)
+        assert resp.status_code == 200
+        assert resp.json() == {"followers": []}
+
+    async def test_lists_accepted_followers_with_actor_details(self):
+        await self.register_user()
+        actor = await get_actor_by_username("testuser")
+        assert actor is not None
+        remote = await self._add_remote_follower(actor["actor_uri"])
+
+        resp = await self.client.get("/api/me/followers", headers=JSON_HEADERS)
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "followers": [
+                {
+                    "actor_uri": remote["actor_uri"],
+                    "username": "remotebob",
+                    "display_name": "Remote Bob",
+                }
+            ]
+        }
+
+    async def test_pending_follower_not_listed(self):
+        await self.register_user()
+        actor = await get_actor_by_username("testuser")
+        assert actor is not None
+        remote = await create_actor(
+            username="pendingpete",
+            display_name="Pending Pete",
+            summary="",
+            private_key_pem="",
+            public_key_pem="",
+            actor_uri="https://remote.example/actor/pendingpete",
+            inbox_uri="https://remote.example/actor/pendingpete/inbox",
+            outbox_uri="https://remote.example/actor/pendingpete/outbox",
+            followers_uri="https://remote.example/actor/pendingpete/followers",
+            following_uri="https://remote.example/actor/pendingpete/following",
+        )
+        assert remote is not None
+        # Follow stored but not accepted yet (remote Accept not received).
+        await follow_actor(remote["id"], actor["actor_uri"])
+
+        resp = await self.client.get("/api/me/followers", headers=JSON_HEADERS)
+        assert resp.status_code == 200
+        assert resp.json() == {"followers": []}
+
+    async def test_does_not_list_own_follows(self):
+        """Actors the user follows are not followers — direction matters."""
+        await self.register_user()
+        actor = await get_actor_by_username("testuser")
+        assert actor is not None
+        remote = await create_actor(
+            username="remotecarol",
+            display_name="Remote Carol",
+            summary="",
+            private_key_pem="",
+            public_key_pem="",
+            actor_uri="https://remote.example/actor/carol",
+            inbox_uri="https://remote.example/actor/carol/inbox",
+            outbox_uri="https://remote.example/actor/carol/outbox",
+            followers_uri="https://remote.example/actor/carol/followers",
+            following_uri="https://remote.example/actor/carol/following",
+        )
+        assert remote is not None
+        # The user follows carol — that must not make carol a follower.
+        await follow_actor(actor["id"], remote["actor_uri"])
+        await accept_follow(actor["id"], remote["actor_uri"])
+
+        resp = await self.client.get("/api/me/followers", headers=JSON_HEADERS)
+        assert resp.status_code == 200
+        assert resp.json() == {"followers": []}
+
+
 class TestUnfollow(AsyncTestCase):
     """POST /api/unfollow — remove a follow locally (Undo goes to the remote)."""
 

@@ -38,6 +38,13 @@ export interface FollowingEntry {
   display_name: string;
 }
 
+/** One entry of the logged-in user's follower list, from `GET /api/me/followers`. */
+export interface FollowerEntry {
+  actor_uri: string;
+  username: string;
+  display_name: string;
+}
+
 /** Public profile of any actor (local or federated), from `GET /api/users/{id}` —
  *  shown at the SPA route `/u/<id>`, reached by clicking a review's author. */
 export interface UserProfile {

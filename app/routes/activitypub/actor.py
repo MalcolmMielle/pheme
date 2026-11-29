@@ -15,6 +15,6 @@ async def get_actor(username: str) -> JSONResponse:
     actor = await require_local_actor(username)
     ap = actor_to_ap(actor)
     return JSONResponse(
-        ap.model_dump(exclude_none=True),
+        ap.model_dump(exclude_none=True, by_alias=True),
         headers={"Content-Type": "application/activity+json"},
     )
