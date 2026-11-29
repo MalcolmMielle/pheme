@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from app.activitypub.actor import build_accept_activity
 from app.activitypub.delivery import deliver_to_inbox
 from app.activitypub.signing import parse_signature_header, verify_signature
+from app.config import config
 from app.db import (
     accept_follow,
     follow_actor,
@@ -44,8 +45,18 @@ async def post_inbox(username: str, request: Request) -> JSONResponse:
     actor = await require_local_actor(username)
     body = await request.body()
 
+    # HTTP signatures cover the Host header exactly as the *sender* sent it.
+    # A reverse proxy (Caddy/nginx) may rewrite Host to the upstream address,
+    # in which case the original host arrives in X-Forwarded-Host — verify
+    # against that when the proxy is trusted (PROXY_HEADERS=true).
+    host = request.headers.get("host", "")
+    if config.proxy_headers:
+        forwarded = request.headers.get("x-forwarded-host")
+        if forwarded:
+            host = forwarded.split(",")[0].strip()
+
     sig_headers = {
-        "host": request.headers.get("host", ""),
+        "host": host,
         "date": request.headers.get("date", ""),
         "digest": request.headers.get("digest", ""),
         "signature": request.headers.get("signature", ""),

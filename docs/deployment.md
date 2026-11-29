@@ -99,7 +99,14 @@ reviews.example.com {
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
     }
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:8000 {
+        # ActivityPub HTTP signatures cover the Host header, so the proxy
+        # must forward the original Host unchanged (some proxies rewrite it
+        # to the upstream address, which makes every signed inbox POST fail
+        # verification with 401). The app also honours X-Forwarded-Host
+        # when PROXY_HEADERS=true.
+        header_up Host {host}
+    }
 }
 ```
 

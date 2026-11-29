@@ -4,6 +4,7 @@ import json
 import unittest
 
 from app.activitypub.signing import generate_keypair, sign_request
+from app.config import config
 from app.db import (
     accept_follow,
     create_actor,
@@ -425,6 +426,78 @@ class TestInbox(AsyncTestCase):
         assert review is not None
         assert review["latitude"] == 51.5
         assert review["longitude"] == -0.12
+
+    async def _post_signed_as_public_host(
+        self, priv: str, activity: dict, forwarded_host: str | None
+    ):
+        """POST a signed activity to alice's inbox, signed with Host
+        ``public.example`` but sent with Host ``127.0.0.1:8000`` — simulating
+        a reverse proxy that rewrote the Host header. ``forwarded_host`` is
+        sent as X-Forwarded-Host (None to omit it)."""
+        await self.client.post(
+            "/api/bootstrap",
+            data={"username": "alice", "display_name": "Alice", "password": "pw123456"},
+        )
+        body = json.dumps(activity).encode()
+        signed = sign_request(
+            method="POST",
+            url="https://public.example/actor/alice/inbox",
+            body=body,
+            key_id="https://remote.example/actor/bob#main-key",
+            private_key_pem=priv,
+        )
+        headers = {
+            "Content-Type": "application/activity+json",
+            "Host": "127.0.0.1:8000",
+            "Date": signed["Date"],
+            "Digest": signed["Digest"],
+            "Signature": signed["Signature"],
+        }
+        if forwarded_host is not None:
+            headers["X-Forwarded-Host"] = forwarded_host
+        return await self.client.post(
+            "/actor/alice/inbox", content=body, headers=headers
+        )
+
+    async def test_inbox_verifies_against_forwarded_host(self):
+        """A signed request whose Host was rewritten by a proxy must verify
+        against X-Forwarded-Host (the host the sender actually signed) when
+        PROXY_HEADERS=true — otherwise every follow from behind a proxy 401s."""
+        _, priv = await self._make_remote_bob()
+        activity = {
+            "id": "https://remote.example/actor/bob/follow/1",
+            "type": "Follow",
+            "actor": "https://remote.example/actor/bob",
+            "object": "http://testserver/actor/alice",
+        }
+        config.proxy_headers = True
+        try:
+            resp = await self._post_signed_as_public_host(
+                priv, activity, "public.example"
+            )
+        finally:
+            config.proxy_headers = False
+        assert resp.status_code == 200
+        alice = await get_actor_by_username("alice")
+        assert alice is not None
+        assert await get_followers(alice["id"]) == ["https://remote.example/actor/bob"]
+
+    async def test_inbox_rejects_rewritten_host_without_forwarded_host(self):
+        """Same request but no X-Forwarded-Host: the signature covers a host
+        we never saw, so verification must fail with 401."""
+        _, priv = await self._make_remote_bob()
+        activity = {
+            "id": "https://remote.example/actor/bob/follow/1",
+            "type": "Follow",
+            "actor": "https://remote.example/actor/bob",
+            "object": "http://testserver/actor/alice",
+        }
+        config.proxy_headers = True
+        try:
+            resp = await self._post_signed_as_public_host(priv, activity, None)
+        finally:
+            config.proxy_headers = False
+        assert resp.status_code == 401
 
     def _make_note(self, ap_id: str, content: str, rating: int) -> dict:
         return {

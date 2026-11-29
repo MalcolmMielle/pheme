@@ -116,7 +116,7 @@ curl -X POST http://localhost:8001/api/bootstrap \
 
 ```bash
 uv sync --group dev                           # install dev tools (once)
-uv run python -m unittest discover -s tests   # run all 279 tests
+uv run python -m unittest discover -s tests   # run all 281 tests
 uv run python -m unittest discover -s tests -v  # verbose output
 uv run python -m unittest tests.test_db -v    # run a single test file
 ```
@@ -173,7 +173,7 @@ pheme/
 │   ├── src/                  # Components: map, list, detail, review form
 │   ├── package.json          # JS dependencies
 │   └── dist/                 # Production build, served by FastAPI (gitignored)
-├── tests/                    # unittest suite (279 tests)
+├── tests/                    # unittest suite (281 tests)
 │   ├── base.py               # Shared test base: fresh DB + ASGI client per test
 │   ├── test_signing.py       # HTTP Signature unit tests
 │   ├── test_db.py            # Database layer tests
