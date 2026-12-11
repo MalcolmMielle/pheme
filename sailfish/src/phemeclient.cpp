@@ -1,11 +1,33 @@
 #include "phemeclient.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkCookie>
 #include <QNetworkRequest>
+#include <QStandardPaths>
 #include <QUrlQuery>
+
+// Obfuscation for the saved password. NOT encryption — there is no key
+// management on Sailfish OS — but keeps the plaintext out of the config file.
+static QString obfuscate(const QString &plain)
+{
+    QByteArray ba = plain.toUtf8();
+    for (int i = 0; i < ba.size(); ++i)
+        ba[i] = ba[i] ^ char(0x5A);
+    return QString::fromLatin1(ba.toBase64());
+}
+
+static QString deobfuscate(const QString &encoded)
+{
+    QByteArray ba = QByteArray::fromBase64(encoded.toLatin1());
+    for (int i = 0; i < ba.size(); ++i)
+        ba[i] = ba[i] ^ char(0x5A);
+    return QString::fromUtf8(ba);
+}
 
 PhemeClient::PhemeClient(QObject *parent)
     : QObject(parent), m_settings(QStringLiteral("harbour-pheme"), QStringLiteral("pheme"))
@@ -40,6 +62,17 @@ void PhemeClient::setUsername(const QString &name)
     }
 }
 
+QString PhemeClient::password() const { return m_password; }
+
+void PhemeClient::setPassword(const QString &password)
+{
+    if (password != m_password) {
+        m_password = password;
+        persistSettings();
+        emit passwordChanged();
+    }
+}
+
 bool PhemeClient::loggedIn() const { return m_loggedIn; }
 
 QString PhemeClient::csrfToken() const
@@ -51,6 +84,7 @@ void PhemeClient::persistSettings()
 {
     m_settings.setValue(QStringLiteral("serverUrl"), m_serverUrl);
     m_settings.setValue(QStringLiteral("username"), m_username);
+    m_settings.setValue(QStringLiteral("password"), obfuscate(m_password));
     m_settings.setValue(QStringLiteral("sessionCookie"), m_sessionValue);
     m_settings.setValue(QStringLiteral("csrfCookie"), m_csrfValue);
 }
@@ -60,6 +94,7 @@ void PhemeClient::restoreSettings()
     m_serverUrl = m_settings.value(QStringLiteral("serverUrl"),
                                     QStringLiteral("http://localhost:8000")).toString();
     m_username = m_settings.value(QStringLiteral("username")).toString();
+    m_password = deobfuscate(m_settings.value(QStringLiteral("password")).toString());
     m_sessionValue = m_settings.value(QStringLiteral("sessionCookie")).toString();
     m_csrfValue = m_settings.value(QStringLiteral("csrfCookie")).toString();
 }
@@ -190,6 +225,7 @@ void PhemeClient::logout()
     send(QStringLiteral("logout"), QStringLiteral("POST"), QStringLiteral("/logout"));
     m_sessionValue.clear();
     m_csrfValue.clear();
+    m_password.clear();
     persistSettings();
     m_loggedIn = false;
     emit loggedInChanged();
@@ -238,4 +274,58 @@ void PhemeClient::geocode(const QString &query)
     q.addQueryItem(QStringLiteral("q"), query);
     send(QStringLiteral("geocode"), QStringLiteral("GET"),
          QStringLiteral("/api/geocode?") + q.toString(QUrl::FullyEncoded));
+}
+
+// ── OSM tiles ────────────────────────────────────────────────────────────
+// OSM's tile usage policy blocks clients that do not identify themselves,
+// so every direct tile request carries a descriptive User-Agent. Tiles are
+// immutable, so they are cached on disk under the app's cache dir.
+
+QString PhemeClient::tileCacheDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+           + QStringLiteral("/tiles");
+}
+
+QString PhemeClient::tileCachePath(int z, int x, int y) const
+{
+    const QString path = tileCacheDir() + QStringLiteral("/%1/%2/%3.png")
+                             .arg(z).arg(x).arg(y);
+    return QFile::exists(path) ? path : QString();
+}
+
+void PhemeClient::fetchTile(int z, int x, int y)
+{
+    const QString tag = QStringLiteral("tile:%1:%2:%3").arg(z).arg(x).arg(y);
+    const QString path = tileCacheDir() + QStringLiteral("/%1/%2/%3.png")
+                             .arg(z).arg(x).arg(y);
+    if (QFile::exists(path)) {
+        emit finished(tag, path, QString());
+        return;
+    }
+    QNetworkRequest request(QUrl(QStringLiteral(
+        "https://tile.openstreetmap.org/%1/%2/%3.png").arg(z).arg(x).arg(y)));
+    // Identify the client as required by the OSM tile usage policy.
+    request.setRawHeader("User-Agent",
+        "harbour-pheme/0.1 (+https://forge.mielle.dev/MielleLabs/pheme)");
+    request.setRawHeader("Referer", m_serverUrl.toUtf8());
+    QNetworkReply *reply = m_nam.get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, tag, path, reply]() {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || status >= 400) {
+            emit finished(tag, QVariant(), QStringLiteral("HTTP %1").arg(status));
+            return;
+        }
+        const QByteArray data = reply->readAll();
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(data);
+            f.close();
+            emit finished(tag, path, QString());
+        } else {
+            emit finished(tag, QVariant(), QStringLiteral("Cannot write tile cache"));
+        }
+    });
 }

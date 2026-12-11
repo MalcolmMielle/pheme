@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from app.activitypub.actor import actor_to_ap
@@ -140,6 +140,21 @@ async def api_reverse_geocode(lat: float, lon: float) -> JSONResponse:
     """Reverse geocode a point via Nominatim, giving priority to a named POI
     (commerce, hospital, …) near the point — see Places.reverse_geocode."""
     return await places.reverse_geocode(lat, lon)
+
+
+@router.get("/api/tiles/{z}/{x}/{y}.png")
+async def api_tile(z: int, x: int, y: int) -> Response:
+    """Proxy one OSM slippy-map tile. Clients use this instead of talking
+    to tile.openstreetmap.org directly: the tile usage policy blocks generic
+    User-Agents and abusive clients, and a block on a phone's IP must not
+    blank the map — the server fetches with its own identity and caches."""
+    body, status = await places.tile(z, x, y)
+    return Response(
+        content=body,
+        status_code=status,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/api/reviews")

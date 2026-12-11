@@ -13,6 +13,7 @@ OTHER_FILES += qml/harbour-pheme.qml \
     qml/js/api.js \
     qml/pages/LoginPage.qml \
     qml/pages/ReviewsPage.qml \
+    qml/pages/MapPage.qml \
     qml/pages/ReviewDetailPage.qml \
     qml/pages/NewReviewPage.qml \
     qml/components/ReviewCard.qml \

@@ -20,6 +20,7 @@ class PhemeClient : public QObject
     Q_OBJECT
     Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverUrlChanged)
     Q_PROPERTY(QString username READ username WRITE setUsername NOTIFY usernameChanged)
+    Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
 
 public:
@@ -29,6 +30,8 @@ public:
     void setServerUrl(const QString &url);
     QString username() const;
     void setUsername(const QString &name);
+    QString password() const;
+    void setPassword(const QString &password);
     bool loggedIn() const;
 
     // Each method emits finished(result, error) when the request completes.
@@ -41,10 +44,16 @@ public:
     Q_INVOKABLE void createReview(const QVariantMap &payload);
     Q_INVOKABLE void deleteReview(int id);
     Q_INVOKABLE void geocode(const QString &query);
+    // Download one OSM tile with a policy-compliant User-Agent into the
+    // on-disk cache and emit finished("tile:z:x:y", cacheFilePath, error).
+    Q_INVOKABLE void fetchTile(int z, int x, int y);
+    // Local cache path for a tile if it has already been downloaded, else "".
+    Q_INVOKABLE QString tileCachePath(int z, int x, int y) const;
 
 signals:
     void serverUrlChanged();
     void usernameChanged();
+    void passwordChanged();
     void loggedInChanged();
     // Generic completion signal: tag identifies the request, result holds
     // the decoded JSON body (object or array), error is empty on success.
@@ -58,11 +67,16 @@ private:
     QString csrfToken() const;
     void persistSettings();
     void restoreSettings();
+    QString tileCacheDir() const;
 
     QNetworkAccessManager m_nam;
     QSettings m_settings;
     QString m_serverUrl;
     QString m_username;
+    // Saved password for silent re-login when the session cookie expires.
+    // Stored obfuscated (XOR+base64) — Sailfish OS has no keychain, so this
+    // is NOT encryption, just avoids plaintext on disk.
+    QString m_password;
     // Session cookie values (without the "name=" part). The QNetworkCookieJar
     // is unreliable on Qt 5.6 for 303 responses (drops Set-Cookie / crashes on
     // empty-domain cookies), so we set the Cookie header explicitly instead.

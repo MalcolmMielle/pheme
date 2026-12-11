@@ -45,6 +45,7 @@ Page {
                 id: passwordField
                 width: parent.width
                 label: "Password"
+                text: phemeClient.password
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
                 EnterKey.onClicked: signIn()
             }
@@ -86,7 +87,9 @@ Page {
         errorLabel.text = ""
         Api.login(usernameField.text, passwordField.text, function(me) {
             busy = false
-            pageStack.replace(Qt.resolvedUrl("ReviewsPage.qml"))
+            // Persist the password so a future expired session can re-login silently.
+            phemeClient.password = passwordField.text
+            pageStack.replace(Qt.resolvedUrl("MapPage.qml"))
         }, function(err) {
             busy = false
             // 401 = bad credentials, 403 = suspended account (see TC-02/TC-14)

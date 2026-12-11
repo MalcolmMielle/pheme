@@ -38,6 +38,10 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                text: "Map view"
+                onClicked: pageStack.push(Qt.resolvedUrl("MapPage.qml"))
+            }
+            MenuItem {
                 text: "Refresh"
                 onClicked: load()
             }

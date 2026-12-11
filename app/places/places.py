@@ -70,6 +70,14 @@ class Places:
     NOMINATIM_MIN_INTERVAL = 1.0
     NOMINATIM_CACHE_TTL = 300.0
 
+    #: OSM slippy-map tile server, proxied via /api/tiles so that clients
+    #: never talk to tile.openstreetmap.org directly (their tile usage
+    #: policy blocks generic/missing User-Agents and abusive clients — a
+    #: block on a phone's IP must not break the map). Tiles are immutable,
+    #: so they are cached server-side for a day.
+    OSM_TILE_BASE = "https://tile.openstreetmap.org"
+    OSM_TILE_CACHE_TTL = 86400.0
+
     #: OSM API map call — the POI source for the nearest-POI lookup that
     #: gives named POIs (commerces, hospitals, …) priority over a bare
     #: street address when reverse geocoding a clicked point. Same
@@ -156,6 +164,7 @@ class Places:
             "Accept-Language": "en",
         }
         self._cache: dict[tuple, tuple[float, Any]] = {}
+        self._tile_cache: dict[tuple, tuple[float, bytes]] = {}
         self._last_request = 0.0
         self._osm_last_request = 0.0
         self._lock = asyncio.Lock()
@@ -238,6 +247,40 @@ class Places:
             self._cache.clear()
         self._cache[key] = (time.monotonic(), data)
         return data
+
+    # ── slippy-map tiles (OSM tile proxy) ───────────────────────────────
+
+    async def tile(self, z: int, x: int, y: int) -> Any:
+        """Fetch one OSM tile (``z/x/y.png``) with a policy-compliant
+        User-Agent and a server-side cache, returning ``(body, status)``.
+        Clients must go through this proxy, never to tile.openstreetmap.org
+        directly. Tiles are immutable, so only 200 responses are cached and
+        they live for OSM_TILE_CACHE_TTL; upstream errors surface as 502
+        without leaking OSM's status/body."""
+        n = 1 << z
+        if not (0 <= z <= 19 and 0 <= x < n and 0 <= y < n):
+            raise HTTPException(404, "Tile out of range")
+        key = (z, x, y)
+        now = time.monotonic()
+        cached = self._tile_cache.get(key)
+        if cached is not None and now - cached[0] < self.OSM_TILE_CACHE_TTL:
+            return cached[1], 200
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            try:
+                resp = await client.get(
+                    f"{self.OSM_TILE_BASE}/{z}/{x}/{y}.png",
+                    headers=self._headers,
+                )
+            except httpx.RequestError as exc:
+                logger.warning("OSM tile %d/%d/%d failed: %s", z, x, y, exc)
+                raise HTTPException(502, "Tile service unavailable") from exc
+        if resp.status_code != 200:
+            logger.warning("OSM tile %d/%d/%d returned %d", z, x, y, resp.status_code)
+            raise HTTPException(502, "Tile service unavailable")
+        if len(self._tile_cache) > 4000:
+            self._tile_cache.clear()
+        self._tile_cache[key] = (now, resp.content)
+        return resp.content, 200
 
     # ── nearest reviewable place (OSM API) + reverse geocode ────────────
 

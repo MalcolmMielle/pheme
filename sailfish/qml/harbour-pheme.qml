@@ -1,12 +1,13 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 
-// Entry point. Decides whether to show the login page or the review list,
+// Entry point. Decides whether to show the login page or the map,
 // based on whether a saved session is still valid (checked via /api/me).
 ApplicationWindow {
     id: window
 
     property bool ready: false
+    property bool triedAutoLogin: false
 
     initialPage: Component {
         Page {
@@ -40,12 +41,18 @@ ApplicationWindow {
     }
 
     function onFinished(tag, result, error) {
-        if (!ready) {
+        if (ready || tag !== "me") return
+        if (error === "" && phemeClient.loggedIn) {
             ready = true
-            if (tag === "me" && error === "" && phemeClient.loggedIn)
-                pageStack.replace(Qt.resolvedUrl("pages/ReviewsPage.qml"), {}, PageStackAction.Immediate)
-            else
-                openLogin()
+            pageStack.replace(Qt.resolvedUrl("pages/MapPage.qml"), {}, PageStackAction.Immediate)
+        } else if (!triedAutoLogin && phemeClient.username.length > 0 && phemeClient.password.length > 0) {
+            // Saved session expired — silently re-login with the stored password.
+            // login() chains GET /api/me, which lands back here as tag "me".
+            triedAutoLogin = true
+            phemeClient.login(phemeClient.username, phemeClient.password)
+        } else {
+            ready = true
+            openLogin()
         }
     }
 
@@ -54,6 +61,6 @@ ApplicationWindow {
     }
 
     function openReviews() {
-        pageStack.replace(Qt.resolvedUrl("pages/ReviewsPage.qml"), {}, PageStackAction.Immediate)
+        pageStack.replace(Qt.resolvedUrl("pages/MapPage.qml"), {}, PageStackAction.Immediate)
     }
 }

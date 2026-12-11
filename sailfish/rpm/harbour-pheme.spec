@@ -11,6 +11,7 @@ License: AGPL-3.0-only
 URL: https://forge.mielle.dev/MielleLabs/pheme
 Source0: %{name}-%{version}.tar.gz
 Requires: sailfishsilica-qt5
+Requires: qt5-qtpositioning
 
 %description
 Native Sailfish OS client for Pheme, the decentralised ActivityPub

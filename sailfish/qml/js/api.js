@@ -47,3 +47,17 @@ function deleteReview(id, onOk, onErr) {
 function geocode(query, onOk, onErr) {
     _call("geocode", function() { phemeClient.geocode(query) }, onOk, onErr)
 }
+
+// Download one OSM tile into the on-disk cache (identified User-Agent) and
+// call onOk with the local file path. The completion tag is "tile:z:x:y".
+function tile(z, x, y, onOk, onErr) {
+    var tag = "tile:" + z + ":" + x + ":" + y
+    var handler = function(t, result, error) {
+        if (t !== tag) return
+        phemeClient.finished.disconnect(handler)
+        if (error === "") onOk(result)
+        else if (onErr) onErr(error)
+    }
+    phemeClient.finished.connect(handler)
+    phemeClient.fetchTile(z, x, y)
+}
