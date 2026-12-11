@@ -142,8 +142,11 @@ OS Emulator → ▶); it registers itself as a device automatically.
 > scp -P 2223 -i ~/SailfishOS/vmshare/ssh/private_keys/sdk \
 >     RPMS/harbour-pheme-*.rpm defaultuser@127.0.0.1:/tmp/
 > ssh -p 2223 -i ~/SailfishOS/vmshare/ssh/private_keys/sdk root@127.0.0.1 \
->     'pkcon install-local -y /tmp/harbour-pheme-*.rpm'
+>     'pkcon install-local -y /tmp/harbour-pheme-*.rpm && pkill -f harbour-pheme'
 > ```
+> Always `pkill -f harbour-pheme` after installing: the mapplauncherd
+> booster keeps the old process alive, so without killing it the app
+> icon relaunches the previous build.
 > Also make sure the source tree is world-readable before building —
 > `sailfishapp` preserves file modes into the RPM, and QML files installed
 > as `600` make the app crash on launch with "File not found".
