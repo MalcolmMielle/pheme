@@ -1,0 +1,241 @@
+#include "phemeclient.h"
+
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QNetworkCookie>
+#include <QNetworkRequest>
+#include <QUrlQuery>
+
+PhemeClient::PhemeClient(QObject *parent)
+    : QObject(parent), m_settings(QStringLiteral("harbour-pheme"), QStringLiteral("pheme"))
+{
+    // Keep cookies (session + csrftoken) for the lifetime of the app.
+    m_nam.setCookieJar(new QNetworkCookieJar(this));
+    restoreSettings();
+}
+
+QString PhemeClient::serverUrl() const { return m_serverUrl; }
+
+void PhemeClient::setServerUrl(const QString &url)
+{
+    QString cleaned = url.trimmed();
+    while (cleaned.endsWith(QLatin1Char('/')))
+        cleaned.chop(1);
+    if (cleaned != m_serverUrl) {
+        m_serverUrl = cleaned;
+        persistSettings();
+        emit serverUrlChanged();
+    }
+}
+
+QString PhemeClient::username() const { return m_username; }
+
+void PhemeClient::setUsername(const QString &name)
+{
+    if (name != m_username) {
+        m_username = name;
+        persistSettings();
+        emit usernameChanged();
+    }
+}
+
+bool PhemeClient::loggedIn() const { return m_loggedIn; }
+
+QString PhemeClient::csrfToken() const
+{
+    return m_csrfValue;
+}
+
+void PhemeClient::persistSettings()
+{
+    m_settings.setValue(QStringLiteral("serverUrl"), m_serverUrl);
+    m_settings.setValue(QStringLiteral("username"), m_username);
+    m_settings.setValue(QStringLiteral("sessionCookie"), m_sessionValue);
+    m_settings.setValue(QStringLiteral("csrfCookie"), m_csrfValue);
+}
+
+void PhemeClient::restoreSettings()
+{
+    m_serverUrl = m_settings.value(QStringLiteral("serverUrl"),
+                                    QStringLiteral("http://localhost:8000")).toString();
+    m_username = m_settings.value(QStringLiteral("username")).toString();
+    m_sessionValue = m_settings.value(QStringLiteral("sessionCookie")).toString();
+    m_csrfValue = m_settings.value(QStringLiteral("csrfCookie")).toString();
+}
+
+void PhemeClient::send(const QString &tag, const QString &method, const QString &path,
+                       const QByteArray &body, const QString &contentType)
+{
+    if (m_serverUrl.isEmpty()) {
+        emit finished(tag, QVariant(), QStringLiteral("No server URL configured"));
+        return;
+    }
+    QNetworkRequest request(QUrl(m_serverUrl + path));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
+    // Ask the server for a JSON 200 on /login instead of a 303 redirect, so
+    // the session cookie lands on the final response (Qt 5.6 follows
+    // redirects and drops intermediate Set-Cookie headers).
+    if (path == QLatin1String("/login"))
+        request.setRawHeader("Accept", "application/json");
+    // Explicit Cookie header (see phemeclient.h for why not the jar).
+    QString cookieHeader;
+    if (!m_sessionValue.isEmpty())
+        cookieHeader += "session=" + m_sessionValue;
+    if (!m_csrfValue.isEmpty())
+        cookieHeader += (cookieHeader.isEmpty() ? QString() : QStringLiteral("; ")) + QStringLiteral("csrftoken=") + m_csrfValue;
+    if (!cookieHeader.isEmpty())
+        request.setRawHeader("Cookie", cookieHeader.toUtf8());
+    // Note: no RedirectPolicyAttribute — that is Qt 5.9+; Sailfish ships
+    // Qt 5.6. A 303 from POST /login is treated as success (status < 400)
+    // and the session is verified by the chained GET /api/me.
+
+    // Double-submit CSRF: echo the csrftoken cookie as a header on unsafe requests.
+    if (method != QLatin1String("GET")) {
+        const QString token = csrfToken();
+        if (!token.isEmpty())
+            request.setRawHeader("X-CSRFToken", token.toUtf8());
+    }
+
+    QNetworkReply *reply = nullptr;
+    if (method == QLatin1String("GET"))
+        reply = m_nam.get(request);
+    else if (method == QLatin1String("POST"))
+        reply = m_nam.post(request, body);
+    else if (method == QLatin1String("PUT"))
+        reply = m_nam.put(request, body);
+    else if (method == QLatin1String("DELETE"))
+        reply = m_nam.deleteResource(request);
+    else {
+        emit finished(tag, QVariant(), QStringLiteral("Unsupported method: ") + method);
+        return;
+    }
+    connect(reply, &QNetworkReply::finished, this, [this, tag, reply]() { handleReply(tag, reply); });
+}
+
+void PhemeClient::handleReply(const QString &tag, QNetworkReply *reply)
+{
+    reply->deleteLater();
+    // Qt 5.6 (Sailfish) does not feed Set-Cookie of a 303 redirect response
+    // into the cookie jar, which would lose the session cookie from
+    // POST /login. Parse the raw headers and keep the cookies ourselves.
+    const QList<QByteArray> rawHeaders = reply->rawHeaderList();
+    for (const QByteArray &name : rawHeaders) {
+        if (qstricmp(name.constData(), "set-cookie") != 0)
+            continue;
+        for (const QNetworkCookie &c : QNetworkCookie::parseCookies(reply->rawHeader(name))) {
+            const QString value = QString::fromUtf8(c.value());
+            if (c.name() == "session")
+                m_sessionValue = value;
+            else if (c.name() == "csrftoken")
+                m_csrfValue = value;
+        }
+    }
+    if (tag == QLatin1String("login") || tag == QLatin1String("logout"))
+        persistSettings();
+    const QByteArray data = reply->readAll();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
+    if (reply->error() != QNetworkReply::NoError && status == 0) {
+        emit finished(tag, QVariant(), QStringLiteral("Cannot reach server: ") + reply->errorString());
+        return;
+    }
+
+    QVariant result;
+    QString error;
+    const QJsonDocument doc = QJsonDocument::fromJson(data);
+    if (doc.isArray())
+        result = doc.array().toVariantList();
+    else if (doc.isObject())
+        result = doc.object().toVariantMap();
+
+    if (status >= 400) {
+        const QVariantMap obj = result.toMap();
+        error = obj.value(QStringLiteral("detail")).toString();
+        if (error.isEmpty())
+            error = QStringLiteral("HTTP %1").arg(status);
+    }
+    emit finished(tag, result, error);
+
+    // Always chain the session check after a login POST — on failure the
+    // /api/me 401 is what tells the UI the sign-in was rejected (otherwise
+    // the login promise would never settle and the UI would hang).
+    if (tag == QLatin1String("login"))
+        fetchMe();
+    else if (tag == QLatin1String("me")) {
+        const bool ok = error.isEmpty();
+        if (ok != m_loggedIn) {
+            m_loggedIn = ok;
+            emit loggedInChanged();
+        }
+    }
+}
+
+// POST /login is form-encoded; success is a 303 redirect to / which the
+// network stack follows, so afterwards we confirm with GET /api/me.
+void PhemeClient::login(const QString &username, const QString &password)
+{
+    setUsername(username);
+    QUrlQuery form;
+    form.addQueryItem(QStringLiteral("username"), username);
+    form.addQueryItem(QStringLiteral("password"), password);
+    send(QStringLiteral("login"), QStringLiteral("POST"), QStringLiteral("/login"),
+         form.toString(QUrl::FullyEncoded).toUtf8());
+    // handleReply() chains GET /api/me once the POST settles, so the
+    // session cookie is set before we verify it.
+}
+
+void PhemeClient::logout()
+{
+    send(QStringLiteral("logout"), QStringLiteral("POST"), QStringLiteral("/logout"));
+    m_sessionValue.clear();
+    m_csrfValue.clear();
+    persistSettings();
+    m_loggedIn = false;
+    emit loggedInChanged();
+}
+
+void PhemeClient::fetchMe()
+{
+    send(QStringLiteral("me"), QStringLiteral("GET"), QStringLiteral("/api/me"));
+}
+
+void PhemeClient::fetchReviews(int limit, int offset, const QString &scope, const QString &q)
+{
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("limit"), QString::number(limit));
+    query.addQueryItem(QStringLiteral("offset"), QString::number(offset));
+    if (!scope.isEmpty())
+        query.addQueryItem(QStringLiteral("scope"), scope);
+    if (!q.isEmpty())
+        query.addQueryItem(QStringLiteral("q"), q);
+    send(QStringLiteral("reviews"), QStringLiteral("GET"),
+         QStringLiteral("/api/reviews?") + query.toString(QUrl::FullyEncoded));
+}
+
+void PhemeClient::fetchReview(int id)
+{
+    send(QStringLiteral("review"), QStringLiteral("GET"),
+         QStringLiteral("/api/reviews/%1").arg(id));
+}
+
+void PhemeClient::createReview(const QVariantMap &payload)
+{
+    const QByteArray body = QJsonDocument::fromVariant(payload).toJson(QJsonDocument::Compact);
+    send(QStringLiteral("create"), QStringLiteral("POST"), QStringLiteral("/api/reviews"),
+         body, QStringLiteral("application/json"));
+}
+
+void PhemeClient::deleteReview(int id)
+{
+    send(QStringLiteral("delete"), QStringLiteral("DELETE"),
+         QStringLiteral("/api/reviews/%1").arg(id));
+}
+
+void PhemeClient::geocode(const QString &query)
+{
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("q"), query);
+    send(QStringLiteral("geocode"), QStringLiteral("GET"),
+         QStringLiteral("/api/geocode?") + q.toString(QUrl::FullyEncoded));
+}

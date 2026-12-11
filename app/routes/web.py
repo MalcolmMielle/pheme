@@ -11,7 +11,7 @@ import secrets
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
@@ -213,7 +213,7 @@ async def login(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
-) -> HTMLResponse | RedirectResponse:
+) -> HTMLResponse | JSONResponse | RedirectResponse:
     """Verify credentials and create a session."""
     actor = await get_actor_by_username(username)
     if not actor or not actor.get("password_hash"):
@@ -244,6 +244,12 @@ async def login(
         )
 
     request.session["user_id"] = actor["id"]
+    # API clients (e.g. the Sailfish app) send Accept: application/json.
+    # They get a 200 JSON response instead of the 303 redirect, so the
+    # session cookie is set on the final response and survives Qt's
+    # automatic redirect following (which drops intermediate Set-Cookie).
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": True, "username": actor["username"]})
     return RedirectResponse(url="/", status_code=303)
 
 

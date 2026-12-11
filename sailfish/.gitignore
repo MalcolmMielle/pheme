@@ -1,0 +1,7 @@
+Makefile
+*.o
+moc_*.cpp
+documentation.list
+harbour-pheme
+RPMS/
+build-*/

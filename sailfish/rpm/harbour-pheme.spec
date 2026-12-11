@@ -1,0 +1,40 @@
+%define name harbour-pheme
+%define version 0.1.0
+%define release 1
+
+Name: %{name}
+Summary: Pheme client for Sailfish OS
+Version: %{version}
+Release: %{release}
+Group: Applications/Internet
+License: AGPL-3.0-only
+URL: https://forge.mielle.dev/MielleLabs/pheme
+Source0: %{name}-%{version}.tar.gz
+Requires: sailfishsilica-qt5
+
+%description
+Native Sailfish OS client for Pheme, the decentralised ActivityPub
+review platform. Browse federated location reviews, read details and
+publish your own reviews with a star rating and GPS position.
+
+%prep
+%setup -q
+
+%build
+qmake harbour-pheme.pro
+make %{?_smp_mflags}
+
+%install
+rm -rf %{buildroot}
+%qmake_install
+
+%files
+%defattr(-,root,root,-)
+%{_bindir}/%{name}
+%{_datadir}/applications/%{name}.desktop
+%{_datadir}/icons/hicolor/*/apps/%{name}.png
+%{_datadir}/%{name}/qml/
+
+%changelog
+* Thu Dec 10 2026 Pheme developers <noreply@mielle.dev> - 0.1.0-1
+- Initial Sailfish OS packaging of the Pheme client
