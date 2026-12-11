@@ -14,13 +14,16 @@ Page {
         id: listView
         anchors.fill: parent
         header: PageHeader {
-            title: "Pheme reviews"
+            title: "Pheme"
             Label {
                 anchors {
                     right: parent.right
                     rightMargin: Theme.horizontalPageMargin
                     verticalCenter: parent.verticalCenter
                 }
+                width: parent.width / 2
+                horizontalAlignment: Text.AlignRight
+                truncationMode: TruncationMode.Fade
                 text: phemeClient.username
                 color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeSmall
