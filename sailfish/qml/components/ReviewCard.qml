@@ -5,9 +5,12 @@ import Sailfish.Silica 1.0
 ListItem {
     id: card
     property var review: ({})
-    contentHeight: Theme.itemSizeMedium
+    // Height follows the content — a fixed itemSizeMedium clipped the
+    // wrapped text and made cards overlap.
+    contentHeight: column.height + 2 * Theme.paddingMedium
 
     Column {
+        id: column
         anchors {
             left: parent.left
             right: parent.right
@@ -18,11 +21,15 @@ ListItem {
         spacing: Theme.paddingSmall
 
         Row {
+            id: headerRow
             width: parent.width
             spacing: Theme.paddingMedium
-            RatingStars { rating: card.review.rating || 0 }
+            RatingStars {
+                id: stars
+                rating: card.review.rating || 0
+            }
             Label {
-                width: parent.width - x - parent.spacing
+                width: headerRow.width - stars.width - headerRow.spacing
                 text: card.review.place_name || "(unnamed place)"
                 color: card.highlighted ? Theme.highlightColor : Theme.primaryColor
                 truncationMode: TruncationMode.Fade
@@ -33,9 +40,9 @@ ListItem {
             width: parent.width
             text: card.review.content || ""
             color: card.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
-            truncationMode: TruncationMode.Fade
             maximumLineCount: 2
             wrapMode: Text.Wrap
+            elide: Text.ElideRight
         }
         Label {
             width: parent.width
