@@ -27,7 +27,19 @@ Page {
             width: parent.width
             spacing: Theme.paddingMedium
 
-            PageHeader { title: review.place_name || "Review" }
+            PageHeader {
+                title: ""
+                Label {
+                    anchors {
+                        left: parent.left
+                        leftMargin: Theme.horizontalPageMargin
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: review.place_name || "Review"
+                    color: Theme.primaryColor
+                    font.pixelSize: Theme.fontSizeLarge
+                }
+            }
 
             RatingStars {
                 x: Theme.horizontalPageMargin

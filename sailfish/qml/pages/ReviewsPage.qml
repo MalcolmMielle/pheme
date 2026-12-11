@@ -14,7 +14,17 @@ Page {
         id: listView
         anchors.fill: parent
         header: PageHeader {
-            title: "Pheme"
+            title: ""
+            Label {
+                anchors {
+                    left: parent.left
+                    leftMargin: Theme.horizontalPageMargin
+                    verticalCenter: parent.verticalCenter
+                }
+                text: "Pheme"
+                color: Theme.primaryColor
+                font.pixelSize: Theme.fontSizeLarge
+            }
             Label {
                 anchors {
                     right: parent.right

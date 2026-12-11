@@ -79,7 +79,20 @@ Page {
     Column {
         anchors.fill: parent
 
-        PageHeader { id: mapHeader; title: "Map" }
+        PageHeader {
+            id: mapHeader
+            title: ""
+            Label {
+                anchors {
+                    left: parent.left
+                    leftMargin: Theme.horizontalPageMargin
+                    verticalCenter: parent.verticalCenter
+                }
+                text: "Map"
+                color: Theme.primaryColor
+                font.pixelSize: Theme.fontSizeLarge
+            }
+        }
 
         Item {
             id: viewport
