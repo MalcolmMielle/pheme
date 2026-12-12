@@ -101,12 +101,7 @@ Page {
             PullDownMenu {
                 MenuItem {
                     text: "Add review"
-                    onClicked: pageStack.push(Qt.resolvedUrl("NewReviewPage.qml"), {
-                        hasPreset: true,
-                        latitude: mapPage.centerLat,
-                        longitude: mapPage.centerLon,
-                        hasFix: true
-                    })
+                    onClicked: openNewReview()
                 }
                 MenuItem {
                     text: "All reviews"
@@ -280,13 +275,27 @@ Page {
         size: BusyIndicatorSize.Large
     }
 
-    // Zoom controls on the right edge, bottom — each button has its own
-    // background so the symbols stay readable over map tiles.
-    Column {
+    // Floating action button to add a review at the current map center —
+    // much easier to reach than the pulley entry.
+    IconButton {
+        id: addReviewButton
         anchors {
             right: parent.right
             bottom: parent.bottom
             margins: Theme.paddingLarge
+        }
+        icon.source: "image://theme/icon-m-add"
+        onClicked: openNewReview()
+    }
+
+    // Zoom controls on the right edge, just above the FAB — each button
+    // has its own background so the symbols stay readable over map tiles.
+    Column {
+        anchors {
+            right: parent.right
+            bottom: addReviewButton.top
+            bottomMargin: Theme.paddingMedium
+            rightMargin: Theme.paddingLarge
         }
         spacing: Theme.paddingSmall
         Repeater {
@@ -337,6 +346,17 @@ Page {
             load()
             refreshTiles()
         }
+    }
+
+    // Open the new-review page with the current map center as the
+    // review's location.
+    function openNewReview() {
+        pageStack.push(Qt.resolvedUrl("NewReviewPage.qml"), {
+            hasPreset: true,
+            latitude: mapPage.centerLat,
+            longitude: mapPage.centerLon,
+            hasFix: true
+        })
     }
 
     function load() {

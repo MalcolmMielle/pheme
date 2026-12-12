@@ -99,8 +99,14 @@ Page {
                 truncationMode: TruncationMode.Fade
             }
             onClicked: {
-                // TODO: navigate to a place page (map centred on the place,
-                // with its reviews) once that page exists.
+                // Open the place page: its reviews, with a pulley entry to
+                // add a review for this place.
+                pageStack.push(Qt.resolvedUrl("PlacePage.qml"), {
+                    latitude: parseFloat(model.place.lat),
+                    longitude: parseFloat(model.place.lon),
+                    placeName: (model.place.display_name || "").split(",")[0],
+                    placeAddress: searchResultsPage.detailText(model.place)
+                })
             }
         }
 

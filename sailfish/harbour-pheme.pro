@@ -15,6 +15,7 @@ OTHER_FILES += qml/harbour-pheme.qml \
     qml/pages/ReviewsPage.qml \
     qml/pages/MapPage.qml \
     qml/pages/SearchResultsPage.qml \
+    qml/pages/PlacePage.qml \
     qml/pages/ReviewDetailPage.qml \
     qml/pages/NewReviewPage.qml \
     qml/components/ReviewCard.qml \
