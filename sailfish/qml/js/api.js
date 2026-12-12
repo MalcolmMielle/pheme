@@ -40,6 +40,10 @@ function createReview(payload, onOk, onErr) {
     _call("create", function() { phemeClient.createReview(payload) }, onOk, onErr)
 }
 
+function updateReview(id, payload, onOk, onErr) {
+    _call("update", function() { phemeClient.updateReview(id, payload) }, onOk, onErr)
+}
+
 function deleteReview(id, onOk, onErr) {
     _call("delete", function() { phemeClient.deleteReview(id) }, onOk, onErr)
 }

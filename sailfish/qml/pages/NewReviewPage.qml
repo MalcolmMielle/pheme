@@ -22,6 +22,9 @@ Page {
     property int selectedPlace: -1
     property bool placesLoading: false
     property string placesError: ""
+    // When set, the page edits this review instead of creating a new one
+    // (author-only; the server enforces it). The place stays as-is.
+    property var editReview: null
 
     PositionSource {
         id: positionSource
@@ -47,9 +50,10 @@ Page {
             width: parent.width
             spacing: Theme.paddingMedium
 
-            PageHeader { title: "New review" }
+            PageHeader { title: newReviewPage.editReview ? "Edit review" : "New review" }
 
             Label {
+                visible: !newReviewPage.editReview
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 color: (hasPreset || hasFix) ? Theme.secondaryColor : Theme.errorColor
@@ -65,8 +69,10 @@ Page {
             // Place picker, like the web app: the server reverse-geocodes
             // the review's coordinates (GET /api/reverse-geocode) and
             // returns the reviewable places near the point; the user picks
-            // one, then writes the review.
+            // one, then writes the review. Hidden when editing — the
+            // review keeps its original place.
             Label {
+                visible: !newReviewPage.editReview
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 text: "Place"
@@ -75,6 +81,7 @@ Page {
             }
 
             Label {
+                visible: !newReviewPage.editReview
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 wrapMode: Text.Wrap
@@ -94,7 +101,7 @@ Page {
 
             Column {
                 width: parent.width
-                visible: placeModel.count > 0
+                visible: placeModel.count > 0 && !newReviewPage.editReview
                 Repeater {
                     model: ListModel { id: placeModel }
                     delegate: ListItem {
@@ -237,26 +244,47 @@ Page {
 
     function publish() {
         sending = true
-        Api.createReview({
+        var payload = {
             content: contentArea.text.trim(),
             rating: newReviewPage.rating,
             latitude: newReviewPage.latitude,
             longitude: newReviewPage.longitude,
             place_name: newReviewPage.placeName,
             place_address: newReviewPage.placeAddress
-        }, function(created) {
+        }
+        var done = function() {
             sending = false
             pageStack.pop()   // back to the previous page, which refreshes on activation
-        }, function(err) {
+        }
+        var fail = function(err) {
             sending = false
             console.warn("publish failed: " + err)
-        })
+        }
+        if (newReviewPage.editReview)
+            Api.updateReview(newReviewPage.editReview.id, payload, done, fail)
+        else
+            Api.createReview(payload, done, fail)
+    }
+
+    // Prefill when editing an existing review.
+    Component.onCompleted: {
+        if (editReview) {
+            contentArea.text = editReview.content || ""
+            rating = editReview.rating || 5
+            placeName = editReview.place_name || ""
+            placeAddress = editReview.place_address || ""
+            latitude = parseFloat(editReview.latitude)
+            longitude = parseFloat(editReview.longitude)
+            hasFix = true
+            hasPreset = true   // keep the original place; no GPS override
+        }
     }
 
     // Load the places near the review's coordinates once a location is
     // known — immediately for a map-preset point, or when the first GPS
     // fix arrives.
     function maybeLoadPlaces() {
+        if (editReview) return   // editing keeps the original place
         if (status === PageStatus.Active && hasFix
                 && placeModel.count === 0 && !placesLoading && placesError.length === 0)
             loadPlaces()

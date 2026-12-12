@@ -7,18 +7,39 @@ Page {
     id: detailPage
     property var review: ({})
 
-    // TC-11: only the author may delete (compare actor_uri with /api/me).
+    // TC-11: the author may delete their own review; admins may delete any
+    // review (the server enforces the same rule with 403).
     property bool isAuthor: false
+    property bool isAdmin: false
+    property bool canDelete: isAuthor || isAdmin
 
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height
 
         PullDownMenu {
-            visible: isAuthor
-            MenuItem {
-                text: "Delete review"
-                onClicked: deleteDialog.open()
+            // Repeater, not visible: on the MenuItem — the pulley manages
+            // item visibility imperatively, so a visible: binding won't work.
+            Repeater {
+                model: {
+                    var items = []
+                    // Edit is author-only (server enforces 403 otherwise);
+                    // delete is author or admin.
+                    if (detailPage.isAuthor)
+                        items.push("Edit review")
+                    if (detailPage.canDelete)
+                        items.push("Delete review")
+                    return items
+                }
+                delegate: MenuItem {
+                    text: modelData
+                    onClicked: {
+                        if (modelData === "Edit review")
+                            pageStack.push(Qt.resolvedUrl("NewReviewPage.qml"), { editReview: detailPage.review })
+                        else if (modelData === "Delete review")
+                            deleteDialog.open()
+                    }
+                }
             }
         }
 
@@ -103,6 +124,7 @@ Page {
     Component.onCompleted: {
         Api.me(function(me) {
             isAuthor = me.actor_uri === review.actor_uri
-        }, function() { isAuthor = false })
+            isAdmin = !!me.is_admin
+        }, function() { isAuthor = false; isAdmin = false })
     }
 }

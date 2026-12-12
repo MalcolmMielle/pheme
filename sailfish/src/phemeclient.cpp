@@ -349,6 +349,14 @@ void PhemeClient::createReview(const QVariantMap &payload)
          body, QStringLiteral("application/json"));
 }
 
+void PhemeClient::updateReview(int id, const QVariantMap &payload)
+{
+    const QByteArray body = QJsonDocument::fromVariant(payload).toJson(QJsonDocument::Compact);
+    send(QStringLiteral("update"), QStringLiteral("PUT"),
+         QStringLiteral("/api/reviews/%1").arg(id), body,
+         QStringLiteral("application/json"));
+}
+
 void PhemeClient::deleteReview(int id)
 {
     send(QStringLiteral("delete"), QStringLiteral("DELETE"),

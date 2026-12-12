@@ -59,6 +59,8 @@ public:
     Q_INVOKABLE void createInvite(int expiresInDays);            // -1 = never expires
     Q_INVOKABLE void deleteInvite(int id);
     Q_INVOKABLE void createReview(const QVariantMap &payload);
+    // PUT /api/reviews/{id} — author only (server enforces).
+    Q_INVOKABLE void updateReview(int id, const QVariantMap &payload);
     Q_INVOKABLE void deleteReview(int id);
     Q_INVOKABLE void geocode(const QString &query);
     // Place search restricted to a map viewport: GET /api/geocode with
