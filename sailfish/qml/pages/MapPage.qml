@@ -282,6 +282,36 @@ Page {
                 }
             }
 
+            // --- aim target ---
+            // Marks the exact point that "Add review" (pulley / + button)
+            // uses: the map center. Purely visual — no MouseArea, so drags
+            // still reach the pan handler.
+            Item {
+                anchors.centerIn: parent
+                width: Theme.iconSizeMedium + Theme.paddingSmall
+                height: width
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: "transparent"
+                    border.color: Theme.highlightColor
+                    border.width: 2
+                    opacity: 0.9
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: parent.width * 0.45
+                    height: 2
+                    color: Theme.highlightColor
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 2
+                    height: parent.height * 0.45
+                    color: Theme.highlightColor
+                }
+            }
+
             // Required attribution (OSM tile usage policy).
             Label {
                 anchors { left: parent.left; bottom: parent.bottom; margins: Theme.paddingSmall }
