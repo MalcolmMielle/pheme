@@ -255,6 +255,93 @@ void PhemeClient::fetchReview(int id)
          QStringLiteral("/api/reviews/%1").arg(id));
 }
 
+void PhemeClient::fetchFollowing()
+{
+    send(QStringLiteral("following"), QStringLiteral("GET"),
+         QStringLiteral("/api/me/following"));
+}
+
+void PhemeClient::fetchUserProfile(int id)
+{
+    send(QStringLiteral("profile"), QStringLiteral("GET"),
+         QStringLiteral("/api/users/%1").arg(id));
+}
+
+void PhemeClient::follow(const QString &target)
+{
+    QUrlQuery form;
+    form.addQueryItem(QStringLiteral("target"), target);
+    send(QStringLiteral("follow"), QStringLiteral("POST"), QStringLiteral("/api/follow"),
+         form.toString(QUrl::FullyEncoded).toUtf8());
+}
+
+void PhemeClient::unfollow(const QString &target)
+{
+    QUrlQuery form;
+    form.addQueryItem(QStringLiteral("target"), target);
+    send(QStringLiteral("unfollow"), QStringLiteral("POST"), QStringLiteral("/api/unfollow"),
+         form.toString(QUrl::FullyEncoded).toUtf8());
+}
+
+// ── Admin API ────────────────────────────────────────────────────────────
+
+void PhemeClient::fetchAdminUsers()
+{
+    send(QStringLiteral("admin-users"), QStringLiteral("GET"),
+         QStringLiteral("/api/admin/users"));
+}
+
+void PhemeClient::fetchAdminInvites()
+{
+    send(QStringLiteral("admin-invites"), QStringLiteral("GET"),
+         QStringLiteral("/api/admin/invites"));
+}
+
+void PhemeClient::createUser(const QString &username, const QString &displayName,
+                             const QString &password, bool isAdmin)
+{
+    QUrlQuery form;
+    form.addQueryItem(QStringLiteral("username"), username);
+    form.addQueryItem(QStringLiteral("display_name"), displayName);
+    form.addQueryItem(QStringLiteral("password"), password);
+    form.addQueryItem(QStringLiteral("is_admin"), isAdmin ? QStringLiteral("true") : QStringLiteral("false"));
+    send(QStringLiteral("admin-create-user"), QStringLiteral("POST"),
+         QStringLiteral("/api/admin/users"), form.toString(QUrl::FullyEncoded).toUtf8());
+}
+
+void PhemeClient::setUserAdmin(int id, bool makeAdmin)
+{
+    send(QStringLiteral("admin-set-admin"), QStringLiteral("POST"),
+         QStringLiteral("/api/admin/users/%1/%2").arg(id).arg(makeAdmin ? "promote" : "demote"));
+}
+
+void PhemeClient::setUserSuspended(int id, bool suspended)
+{
+    send(QStringLiteral("admin-set-suspended"), QStringLiteral("POST"),
+         QStringLiteral("/api/admin/users/%1/%2").arg(id).arg(suspended ? "suspend" : "unsuspend"));
+}
+
+void PhemeClient::deleteUser(int id)
+{
+    send(QStringLiteral("admin-delete-user"), QStringLiteral("DELETE"),
+         QStringLiteral("/api/admin/users/%1").arg(id));
+}
+
+void PhemeClient::createInvite(int expiresInDays)
+{
+    QUrlQuery form;
+    if (expiresInDays >= 0)
+        form.addQueryItem(QStringLiteral("expires_in_days"), QString::number(expiresInDays));
+    send(QStringLiteral("admin-create-invite"), QStringLiteral("POST"),
+         QStringLiteral("/api/admin/invites"), form.toString(QUrl::FullyEncoded).toUtf8());
+}
+
+void PhemeClient::deleteInvite(int id)
+{
+    send(QStringLiteral("admin-delete-invite"), QStringLiteral("DELETE"),
+         QStringLiteral("/api/admin/invites/%1").arg(id));
+}
+
 void PhemeClient::createReview(const QVariantMap &payload)
 {
     const QByteArray body = QJsonDocument::fromVariant(payload).toJson(QJsonDocument::Compact);

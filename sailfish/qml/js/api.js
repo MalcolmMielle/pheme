@@ -56,6 +56,52 @@ function reverseGeocode(lat, lon, onOk, onErr) {
     _call("reverse-geocode", function() { phemeClient.reverseGeocode(lat, lon) }, onOk, onErr)
 }
 
+// GET /api/me/following → { following: [ { actor_uri, username, display_name } ] }
+function following(onOk, onErr) {
+    _call("following", function() { phemeClient.fetchFollowing() }, onOk, onErr)
+}
+
+// GET /api/users/{id} → { id, username, display_name, actor_uri, review_count, reviews }
+function userProfile(id, onOk, onErr) {
+    _call("profile", function() { phemeClient.fetchUserProfile(id) }, onOk, onErr)
+}
+
+function follow(target, onOk, onErr) {
+    _call("follow", function() { phemeClient.follow(target) }, onOk, onErr)
+}
+
+function unfollow(target, onOk, onErr) {
+    _call("unfollow", function() { phemeClient.unfollow(target) }, onOk, onErr)
+}
+
+// Admin API (server enforces admin-only).
+function adminUsers(onOk, onErr) {
+    _call("admin-users", function() { phemeClient.fetchAdminUsers() }, onOk, onErr)
+}
+function adminInvites(onOk, onErr) {
+    _call("admin-invites", function() { phemeClient.fetchAdminInvites() }, onOk, onErr)
+}
+function adminCreateUser(username, displayName, password, isAdmin, onOk, onErr) {
+    _call("admin-create-user", function() {
+        phemeClient.createUser(username, displayName, password, isAdmin)
+    }, onOk, onErr)
+}
+function adminSetAdmin(id, makeAdmin, onOk, onErr) {
+    _call("admin-set-admin", function() { phemeClient.setUserAdmin(id, makeAdmin) }, onOk, onErr)
+}
+function adminSetSuspended(id, suspended, onOk, onErr) {
+    _call("admin-set-suspended", function() { phemeClient.setUserSuspended(id, suspended) }, onOk, onErr)
+}
+function adminDeleteUser(id, onOk, onErr) {
+    _call("admin-delete-user", function() { phemeClient.deleteUser(id) }, onOk, onErr)
+}
+function adminCreateInvite(expiresInDays, onOk, onErr) {
+    _call("admin-create-invite", function() { phemeClient.createInvite(expiresInDays) }, onOk, onErr)
+}
+function adminDeleteInvite(id, onOk, onErr) {
+    _call("admin-delete-invite", function() { phemeClient.deleteInvite(id) }, onOk, onErr)
+}
+
 // Place search for the map page's SearchResultsPage.
 //
 // Primary endpoint: GET /api/geocode?q=... — the server's Nominatim proxy,

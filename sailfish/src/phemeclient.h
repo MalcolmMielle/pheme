@@ -41,6 +41,23 @@ public:
     Q_INVOKABLE void fetchMe();
     Q_INVOKABLE void fetchReviews(int limit, int offset, const QString &scope, const QString &q);
     Q_INVOKABLE void fetchReview(int id);
+    // GET /api/me/following → { following: [ { actor_uri, username, display_name } ] }
+    Q_INVOKABLE void fetchFollowing();
+    // GET /api/users/{id} → identity + review_count + reviews
+    Q_INVOKABLE void fetchUserProfile(int id);
+    // POST /api/follow, /api/unfollow (form field "target")
+    Q_INVOKABLE void follow(const QString &target);
+    Q_INVOKABLE void unfollow(const QString &target);
+    // Admin API (server enforces admin-only; 403 otherwise).
+    Q_INVOKABLE void fetchAdminUsers();    // GET /api/admin/users
+    Q_INVOKABLE void fetchAdminInvites();  // GET /api/admin/invites
+    Q_INVOKABLE void createUser(const QString &username, const QString &displayName,
+                                const QString &password, bool isAdmin);
+    Q_INVOKABLE void setUserAdmin(int id, bool makeAdmin);       // promote/demote
+    Q_INVOKABLE void setUserSuspended(int id, bool suspended);   // suspend/unsuspend
+    Q_INVOKABLE void deleteUser(int id);
+    Q_INVOKABLE void createInvite(int expiresInDays);            // -1 = never expires
+    Q_INVOKABLE void deleteInvite(int id);
     Q_INVOKABLE void createReview(const QVariantMap &payload);
     Q_INVOKABLE void deleteReview(int id);
     Q_INVOKABLE void geocode(const QString &query);

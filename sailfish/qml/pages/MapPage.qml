@@ -128,6 +128,10 @@ Page {
                     text: "All reviews"
                     onClicked: pageStack.push(Qt.resolvedUrl("ReviewsPage.qml"))
                 }
+                MenuItem {
+                    text: "Profile"
+                    onClicked: pageStack.push(Qt.resolvedUrl("ProfilePage.qml"))
+                }
                 // Further pulley entries can be added here later.
             }
 
