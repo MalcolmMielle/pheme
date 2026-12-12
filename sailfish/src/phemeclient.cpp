@@ -276,6 +276,15 @@ void PhemeClient::geocode(const QString &query)
          QStringLiteral("/api/geocode?") + q.toString(QUrl::FullyEncoded));
 }
 
+void PhemeClient::reverseGeocode(double lat, double lon)
+{
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("lat"), QString::number(lat, 'f', 6));
+    q.addQueryItem(QStringLiteral("lon"), QString::number(lon, 'f', 6));
+    send(QStringLiteral("reverse-geocode"), QStringLiteral("GET"),
+         QStringLiteral("/api/reverse-geocode?") + q.toString(QUrl::FullyEncoded));
+}
+
 // ── OSM tiles ────────────────────────────────────────────────────────────
 // OSM's tile usage policy blocks clients that do not identify themselves,
 // so every direct tile request carries a descriptive User-Agent. Tiles are

@@ -48,6 +48,14 @@ function geocode(query, onOk, onErr) {
     _call("geocode", function() { phemeClient.geocode(query) }, onOk, onErr)
 }
 
+// Reverse geocode a point via the server (POI-prioritised): the response
+// is an object { display_name, address, candidates: [ { name, type, value,
+// lat, lon, distance_m, tags }, ... ] } — the distance-sorted reviewable
+// places around the point, for the user to pick from.
+function reverseGeocode(lat, lon, onOk, onErr) {
+    _call("reverse-geocode", function() { phemeClient.reverseGeocode(lat, lon) }, onOk, onErr)
+}
+
 // Place search for the map page's SearchResultsPage.
 //
 // Primary endpoint: GET /api/geocode?q=... — the server's Nominatim proxy,

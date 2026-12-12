@@ -44,6 +44,10 @@ public:
     Q_INVOKABLE void createReview(const QVariantMap &payload);
     Q_INVOKABLE void deleteReview(int id);
     Q_INVOKABLE void geocode(const QString &query);
+    // Reverse geocode a point server-side (POI-prioritised): GET
+    // /api/reverse-geocode?lat=..&lon=.. — result carries display_name,
+    // address and a distance-sorted `candidates` list of reviewable places.
+    Q_INVOKABLE void reverseGeocode(double lat, double lon);
     // Download one OSM tile with a policy-compliant User-Agent into the
     // on-disk cache and emit finished("tile:z:x:y", cacheFilePath, error).
     Q_INVOKABLE void fetchTile(int z, int x, int y);

@@ -100,6 +100,15 @@ Page {
 
             PullDownMenu {
                 MenuItem {
+                    text: "Add review"
+                    onClicked: pageStack.push(Qt.resolvedUrl("NewReviewPage.qml"), {
+                        hasPreset: true,
+                        latitude: mapPage.centerLat,
+                        longitude: mapPage.centerLon,
+                        hasFix: true
+                    })
+                }
+                MenuItem {
                     text: "All reviews"
                     onClicked: pageStack.push(Qt.resolvedUrl("ReviewsPage.qml"))
                 }

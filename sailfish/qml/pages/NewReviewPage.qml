@@ -11,14 +11,24 @@ Page {
     property real latitude: 0
     property real longitude: 0
     property bool hasFix: false
+    // When pushed from the map, the map center is the review location and
+    // the GPS fix must not overwrite it.
+    property bool hasPreset: false
     property int rating: 5
     property bool sending: false
+    // Place picked from the server's reverse-geocode candidate list.
+    property string placeName: ""
+    property string placeAddress: ""
+    property int selectedPlace: -1
+    property bool placesLoading: false
+    property string placesError: ""
 
     PositionSource {
         id: positionSource
         active: true
         updateInterval: 5000
         onPositionChanged: {
+            if (newReviewPage.hasPreset) return
             var c = positionSource.position.coordinate
             if (c.isValid) {
                 newReviewPage.latitude = c.latitude
@@ -42,56 +52,80 @@ Page {
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
-                color: hasFix ? Theme.secondaryColor : Theme.errorColor
+                color: (hasPreset || hasFix) ? Theme.secondaryColor : Theme.errorColor
                 font.pixelSize: Theme.fontSizeSmall
                 wrapMode: Text.Wrap
-                text: hasFix
-                    ? "GPS: " + latitude.toFixed(5) + ", " + longitude.toFixed(5)
-                    : "Waiting for GPS fix…"
+                text: hasPreset
+                    ? "Location: " + latitude.toFixed(5) + ", " + longitude.toFixed(5)
+                    : hasFix
+                        ? "GPS: " + latitude.toFixed(5) + ", " + longitude.toFixed(5)
+                        : "Waiting for GPS fix…"
             }
 
-            TextField {
-                id: placeField
-                width: parent.width
-                label: "Place"
-                placeholderText: "Search a place…"
-                EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-                EnterKey.onClicked: searchPlace()
+            // Place picker, like the web app: the server reverse-geocodes
+            // the review's coordinates (GET /api/reverse-geocode) and
+            // returns the reviewable places near the point; the user picks
+            // one, then writes the review.
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                text: "Place"
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
             }
 
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Search place"
-                onClicked: searchPlace()
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: placesError.length > 0 ? Theme.errorColor : Theme.primaryColor
+                text: placesLoading
+                    ? "Looking up places here…"
+                    : placesError.length > 0
+                        ? placesError + " — tap to retry"
+                        : placeName.length > 0 ? placeName : "No place selected"
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: placesError.length > 0 && !placesLoading
+                    onClicked: loadPlaces()
+                }
             }
 
-            // Results from GET /api/geocode (Nominatim proxy).
             Column {
                 width: parent.width
-                visible: geocodeModel.count > 0
+                visible: placeModel.count > 0
                 Repeater {
-                    model: ListModel { id: geocodeModel }
+                    model: ListModel { id: placeModel }
                     delegate: ListItem {
                         width: parent.width
                         contentHeight: Theme.itemSizeSmall
+                        highlighted: index === newReviewPage.selectedPlace
                         Label {
                             anchors {
                                 left: parent.left; right: parent.right
                                 leftMargin: Theme.horizontalPageMargin
                                 rightMargin: Theme.horizontalPageMargin
-                                verticalCenter: parent.verticalCenter
+                                top: parent.top; topMargin: Theme.paddingSmall
                             }
-                            text: model.display_name
+                            text: model.name
+                            color: highlighted ? Theme.highlightColor : Theme.primaryColor
                             truncationMode: TruncationMode.Fade
                             font.pixelSize: Theme.fontSizeSmall
                         }
-                        onClicked: {
-                            placeField.text = model.display_name
-                            // Prefer the geocoded coordinates over the GPS fix.
-                            newReviewPage.latitude = parseFloat(model.lat)
-                            newReviewPage.longitude = parseFloat(model.lon)
-                            newReviewPage.hasFix = true
+                        Label {
+                            anchors {
+                                left: parent.left; right: parent.right
+                                leftMargin: Theme.horizontalPageMargin
+                                rightMargin: Theme.horizontalPageMargin
+                                bottom: parent.bottom; bottomMargin: Theme.paddingSmall
+                            }
+                            text: model.detail
+                            color: Theme.secondaryColor
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            truncationMode: TruncationMode.Fade
                         }
+                        onClicked: newReviewPage.selectPlace(index)
                     }
                 }
             }
@@ -128,8 +162,9 @@ Page {
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: sending ? "Publishing…" : "Publish"
-                // TC-09: block publishing without text or a position.
-                enabled: !sending && contentArea.text.trim().length > 0 && hasFix
+                // Block publishing without text, a position or a chosen place.
+                enabled: !sending && contentArea.text.trim().length > 0
+                         && hasFix && placeName.length > 0
                 onClicked: publish()
             }
         }
@@ -137,15 +172,56 @@ Page {
         VerticalScrollDecorator {}
     }
 
-    function searchPlace() {
-        if (placeField.text.trim().length < 3) return
-        Api.geocode(placeField.text.trim(), function(items) {
-            geocodeModel.clear()
-            for (var i = 0; i < items.length && i < 5; i++)
-                geocodeModel.append(items[i])
+    // Ask the server which reviewable places are near the review's
+    // coordinates (same endpoint the web app uses on a map click).
+    function loadPlaces() {
+        if (!hasFix) return
+        placesLoading = true
+        placesError = ""
+        Api.reverseGeocode(latitude, longitude, function(result) {
+            placesLoading = false
+            placeModel.clear()
+            var cands = result.candidates || []
+            placeAddress = result.address || result.display_name || ""
+            if (cands.length === 0) {
+                // No reviewable POI here — offer the plain address instead.
+                placeModel.append({
+                    name: (result.display_name || "").split(",")[0],
+                    detail: placeAddress,
+                    lat: newReviewPage.latitude,
+                    lon: newReviewPage.longitude
+                })
+            } else {
+                for (var i = 0; i < cands.length; i++) {
+                    var c = cands[i]
+                    var detail = ""
+                    if (c.distance_m !== undefined && c.distance_m !== null)
+                        detail = Math.round(c.distance_m) + " m"
+                    if (c.type)
+                        detail += (detail.length > 0 ? " · " : "")
+                            + c.type + (c.value ? "=" + String(c.value).replace(/_/g, " ") : "")
+                    placeModel.append({ name: c.name, detail: detail,
+                                        lat: c.lat, lon: c.lon })
+                }
+            }
+            // Auto-select the closest place, like the web app does.
+            selectPlace(0)
         }, function(err) {
-            console.warn("geocode failed: " + err)
+            placesLoading = false
+            placesError = "Place lookup failed: " + err
         })
+    }
+
+    function selectPlace(index) {
+        if (index < 0 || index >= placeModel.count) return
+        selectedPlace = index
+        var p = placeModel.get(index)
+        placeName = p.name
+        // Snap the review to the chosen place's coordinates, so reviews of
+        // the same place land in the same bucket (as in the web app).
+        latitude = parseFloat(p.lat)
+        longitude = parseFloat(p.lon)
+        hasFix = true
     }
 
     function publish() {
@@ -155,14 +231,25 @@ Page {
             rating: newReviewPage.rating,
             latitude: newReviewPage.latitude,
             longitude: newReviewPage.longitude,
-            place_name: placeField.text.trim(),
-            place_address: ""
+            place_name: newReviewPage.placeName,
+            place_address: newReviewPage.placeAddress
         }, function(created) {
             sending = false
-            pageStack.pop()   // back to the list, which refreshes on completion
+            pageStack.pop()   // back to the previous page, which refreshes on activation
         }, function(err) {
             sending = false
             console.warn("publish failed: " + err)
         })
     }
+
+    // Load the places near the review's coordinates once a location is
+    // known — immediately for a map-preset point, or when the first GPS
+    // fix arrives.
+    function maybeLoadPlaces() {
+        if (status === PageStatus.Active && hasFix
+                && placeModel.count === 0 && !placesLoading && placesError.length === 0)
+            loadPlaces()
+    }
+    onStatusChanged: maybeLoadPlaces()
+    onHasFixChanged: maybeLoadPlaces()
 }
