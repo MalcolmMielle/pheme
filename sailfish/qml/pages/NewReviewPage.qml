@@ -130,22 +130,33 @@ Page {
                 }
             }
 
-            Row {
+            // Plain Item (not a Row positioner) so the children's anchors
+            // are honoured: the MouseArea fills starsBox and actually gets
+            // the taps, and the label and stars center-align.
+            Item {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.paddingMedium
+                width: ratingLabel.width + Theme.paddingMedium + starsBox.width
+                height: starsBox.height
                 Label {
-                    anchors.verticalCenter: parent.verticalCenter
+                    id: ratingLabel
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                     text: "Rating:"
                     color: Theme.secondaryColor
                 }
-                RatingStars {
-                    anchors.verticalCenter: parent.verticalCenter
-                    rating: newReviewPage.rating
-                    size: Theme.fontSizeLarge
+                Item {
+                    id: starsBox
+                    anchors { left: ratingLabel.right; leftMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                    width: starsRow.width
+                    height: starsRow.height
+                    RatingStars {
+                        id: starsRow
+                        rating: newReviewPage.rating
+                        size: Theme.fontSizeLarge
+                    }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: function(mouse) {
-                            var idx = Math.floor(mouse.x / (parent.width / 5)) + 1
+                            var idx = Math.floor(mouse.x / (starsRow.width / 5)) + 1
                             newReviewPage.rating = Math.max(1, Math.min(5, idx))
                         }
                     }
