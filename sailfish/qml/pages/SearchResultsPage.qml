@@ -10,6 +10,9 @@ Page {
     id: searchResultsPage
 
     property string query: ""
+    // Optional { minLat, maxLat, minLng, maxLng } — restrict the search to
+    // the map area that was visible when the search was submitted.
+    property var bounds: null
     property bool loading: false
     property string error: ""
 
@@ -26,6 +29,7 @@ Page {
                 color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeSmall
                 text: "Results for “" + searchResultsPage.query + "”"
+                      + (searchResultsPage.bounds ? " in the visible map area" : "")
             }
             // Inline error banner with retry.
             Rectangle {
@@ -143,7 +147,7 @@ Page {
         loading = true
         error = ""
         placeModel.clear()
-        Api.searchPlaces(query, function(results) {
+        Api.searchPlaces(query, bounds, function(results) {
             for (var i = 0; i < results.length; i++)
                 placeModel.append({ place: results[i] })
             loading = false

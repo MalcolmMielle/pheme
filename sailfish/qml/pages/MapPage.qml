@@ -28,6 +28,27 @@ Page {
         var r = lat * Math.PI / 180.0
         return (1.0 - Math.log(Math.tan(r) + 1.0 / Math.cos(r)) / Math.PI) / 2.0 * 256.0 * Math.pow(2, z)
     }
+    function xToLon(px, z) { return px / (256.0 * Math.pow(2, z)) * 360.0 - 180.0 }
+    function yToLat(py, z) {
+        // Qt 5.6's JS engine has no Math.sinh — use exp.
+        var r = Math.PI * (1 - 2 * py / (256.0 * Math.pow(2, z)))
+        var sinh = (Math.exp(r) - Math.exp(-r)) / 2
+        return Math.atan(sinh) * 180.0 / Math.PI
+    }
+
+    // Geographic bounds of the currently visible map area, for bounding
+    // the place search to what is on screen.
+    function viewportBounds() {
+        var z = zoom
+        var cx = lonToX(centerLon, z)
+        var cy = latToY(centerLat, z)
+        return {
+            minLat: yToLat(cy + viewport.height / 2, z),
+            maxLat: yToLat(cy - viewport.height / 2, z),
+            minLng: xToLon(cx - viewport.width / 2, z),
+            maxLng: xToLon(cx + viewport.width / 2, z)
+        }
+    }
 
     // Tile source priority: the Pheme server's /api/tiles proxy (when the
     // server offers it), else OSM directly — in the direct case the tile is
@@ -137,7 +158,10 @@ Page {
                         var q = text.trim()
                         focus = false
                         if (q.length > 0)
-                            pageStack.push(Qt.resolvedUrl("SearchResultsPage.qml"), { query: q })
+                            pageStack.push(Qt.resolvedUrl("SearchResultsPage.qml"), {
+                                query: q,
+                                bounds: mapPage.viewportBounds()
+                            })
                     }
                 }
             }

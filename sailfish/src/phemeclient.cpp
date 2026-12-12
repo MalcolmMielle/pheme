@@ -276,6 +276,19 @@ void PhemeClient::geocode(const QString &query)
          QStringLiteral("/api/geocode?") + q.toString(QUrl::FullyEncoded));
 }
 
+void PhemeClient::geocodeInBounds(const QString &query, double minLat, double maxLat,
+                                  double minLng, double maxLng)
+{
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("q"), query);
+    q.addQueryItem(QStringLiteral("min_lat"), QString::number(minLat, 'f', 6));
+    q.addQueryItem(QStringLiteral("max_lat"), QString::number(maxLat, 'f', 6));
+    q.addQueryItem(QStringLiteral("min_lng"), QString::number(minLng, 'f', 6));
+    q.addQueryItem(QStringLiteral("max_lng"), QString::number(maxLng, 'f', 6));
+    send(QStringLiteral("geocode"), QStringLiteral("GET"),
+         QStringLiteral("/api/geocode?") + q.toString(QUrl::FullyEncoded));
+}
+
 void PhemeClient::reverseGeocode(double lat, double lon)
 {
     QUrlQuery q;

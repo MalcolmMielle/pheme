@@ -378,6 +378,32 @@ class TestReviewsAPI(AsyncTestCase):
         resp = await self.client.get("/api/geocode", params={"q": "x", "limit": 51})
         assert resp.status_code == 422
 
+    async def test_geocode_bounds_become_nominatim_viewbox(self):
+        """Bounds on /api/geocode map to Nominatim viewbox (left,top,right,bottom)
+        + bounded=1; without bounds no viewbox is sent."""
+        captured = {}
+
+        async def fake_nominatim_get(path, params):
+            captured.update(params)
+            return []
+
+        with patch("app.routes.api.places") as mock_places:
+            mock_places.nominatim_get = fake_nominatim_get
+            resp = await self.client.get(
+                "/api/geocode",
+                params={"q": "cafe", "min_lat": 46.0, "max_lat": 47.0,
+                        "min_lng": 6.0, "max_lng": 7.0},
+            )
+            assert resp.status_code == 200
+            assert captured["viewbox"] == "6.0,47.0,7.0,46.0"
+            assert captured["bounded"] == 1
+
+            captured.clear()
+            resp = await self.client.get("/api/geocode", params={"q": "cafe"})
+            assert resp.status_code == 200
+            assert "viewbox" not in captured
+            assert "bounded" not in captured
+
     async def test_follow_invalid_target(self):
         """Following an unresolvable target should return 400."""
         await self.register_user()

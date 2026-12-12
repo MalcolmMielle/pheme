@@ -62,14 +62,14 @@ function reverseGeocode(lat, lon, onOk, onErr) {
 // expected to answer with a JSON array of results shaped like
 //   [ { "display_name": "...", "lat": "...", "lon": "...",
 //       "type": "...", "address": { ... } }, ... ]
+// When `bounds` ({ minLat, maxLat, minLng, maxLng }) is given, the search is
+// restricted to that map viewport (server maps it to Nominatim viewbox).
 //
 // Fallback: when the server offers no place-search endpoint (or it errors),
 // fetch all reviews and filter client-side on the review's place name,
 // collapsing to one entry per distinct place.
-function searchPlaces(query, onOk, onErr) {
-    geocode(query, function(results) {
-        onOk(results)
-    }, function(err) {
+function searchPlaces(query, bounds, onOk, onErr) {
+    var onSearchErr = function(err) {
         reviews(1000, 0, "all", "", function(items) {
             var needle = query.trim().toLowerCase()
             var seen = {}
@@ -91,7 +91,15 @@ function searchPlaces(query, onOk, onErr) {
             }
             onOk(places)
         }, onErr)
-    })
+    }
+    if (bounds) {
+        _call("geocode", function() {
+            phemeClient.geocodeInBounds(query, bounds.minLat, bounds.maxLat,
+                                        bounds.minLng, bounds.maxLng)
+        }, onOk, onSearchErr)
+    } else {
+        geocode(query, onOk, onSearchErr)
+    }
 }
 
 // Download one OSM tile into the on-disk cache (identified User-Agent) and

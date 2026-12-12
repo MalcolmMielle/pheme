@@ -126,13 +126,27 @@ async def api_user_profile(actor_id: int) -> JSONResponse:
 
 @router.get("/api/geocode")
 async def api_geocode(
-    q: str, limit: int = Query(default=5, ge=1, le=50)
+    q: str,
+    limit: int = Query(default=5, ge=1, le=50),
+    min_lat: float | None = None,
+    max_lat: float | None = None,
+    min_lng: float | None = None,
+    max_lng: float | None = None,
 ) -> JSONResponse:
-    """Proxy a place search to Nominatim (avoids exposing user IPs)."""
-    return await places.nominatim_get(
-        "/search",
-        {"q": q, "format": "json", "limit": limit, "addressdetails": 1},
-    )
+    """Proxy a place search to Nominatim (avoids exposing user IPs).
+
+    When all four bounds are given, restrict the search to that map
+    viewport via Nominatim's ``viewbox`` + ``bounded=1``.
+    """
+    params: dict[str, Any] = {
+        "q": q, "format": "json", "limit": limit, "addressdetails": 1,
+    }
+    if None not in (min_lat, max_lat, min_lng, max_lng):
+        # Nominatim viewbox order: left, top, right, bottom
+        # = min_lng, max_lat, max_lng, min_lat.
+        params["viewbox"] = f"{min_lng},{max_lat},{max_lng},{min_lat}"
+        params["bounded"] = 1
+    return await places.nominatim_get("/search", params)
 
 
 @router.get("/api/reverse-geocode")

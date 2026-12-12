@@ -44,6 +44,11 @@ public:
     Q_INVOKABLE void createReview(const QVariantMap &payload);
     Q_INVOKABLE void deleteReview(int id);
     Q_INVOKABLE void geocode(const QString &query);
+    // Place search restricted to a map viewport: GET /api/geocode with
+    // min_lat/max_lat/min_lng/max_lng (server maps them to Nominatim's
+    // viewbox + bounded=1). Emits the same "geocode" tag.
+    Q_INVOKABLE void geocodeInBounds(const QString &query, double minLat, double maxLat,
+                                     double minLng, double maxLng);
     // Reverse geocode a point server-side (POI-prioritised): GET
     // /api/reverse-geocode?lat=..&lon=.. — result carries display_name,
     // address and a distance-sorted `candidates` list of reviewable places.
