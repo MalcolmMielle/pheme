@@ -79,25 +79,70 @@ Page {
     Column {
         anchors.fill: parent
 
-        PageHeader {
-            id: mapHeader
-            title: ""
-            Label {
-                anchors {
-                    left: parent.left
-                    leftMargin: Theme.horizontalPageMargin
-                    verticalCenter: parent.verticalCenter
+        // Gap kept clear of the screen's top edge so the system top-edge
+        // swipe (Events view) still works.
+        Item {
+            id: topGap
+            width: parent.width
+            height: Theme.paddingLarge
+        }
+
+        // Header strip hosting the pull-down menu and the search field.
+        // The map consumes all drag gestures for panning, so the pulley
+        // cannot live on the map itself — the strip is a separate
+        // flickable above the map surface, and any drag starting on the
+        // header (or the search field's label area) pulls the menu down.
+        SilicaFlickable {
+            id: headerStrip
+            width: parent.width
+            height: stripContent.height
+            contentHeight: stripContent.height
+
+            PullDownMenu {
+                MenuItem {
+                    text: "All reviews"
+                    onClicked: pageStack.push(Qt.resolvedUrl("ReviewsPage.qml"))
                 }
-                text: "Map"
-                color: Theme.primaryColor
-                font.pixelSize: Theme.fontSizeLarge
+                // Further pulley entries can be added here later.
+            }
+
+            Column {
+                id: stripContent
+                width: parent.width
+
+                PageHeader {
+                    title: ""
+                    Label {
+                        anchors {
+                            left: parent.left
+                            leftMargin: Theme.horizontalPageMargin
+                            verticalCenter: parent.verticalCenter
+                        }
+                        text: "Pheme"
+                        color: Theme.primaryColor
+                        font.pixelSize: Theme.fontSizeLarge
+                    }
+                }
+
+                SearchField {
+                    id: searchField
+                    width: parent.width
+                    placeholderText: "Search places…"
+                    EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                    EnterKey.onClicked: {
+                        var q = text.trim()
+                        focus = false
+                        if (q.length > 0)
+                            pageStack.push(Qt.resolvedUrl("SearchResultsPage.qml"), { query: q })
+                    }
+                }
             }
         }
 
         Item {
             id: viewport
             width: parent.width
-            height: parent.height - mapHeader.height
+            height: parent.height - topGap.height - headerStrip.height
             clip: true
 
             // --- tile layer ---
@@ -144,6 +189,19 @@ Page {
                     var y0 = mapPage.latToY(startLat, z)
                     var r = Math.PI * (1 - 2 * (y0 + dLatPx) / (256.0 * Math.pow(2, z)))
                     mapPage.centerLat = Math.atan(Math.sinh(r)) * 180.0 / Math.PI
+                }
+            }
+
+            // --- pinch-zoom (multi-touch only; single-touch drags still
+            //     pan via the MouseArea above) ---
+            PinchArea {
+                anchors.fill: parent
+                pinch.target: null
+                property real startZoom: 0
+                onPinchStarted: startZoom = mapPage.zoom
+                onPinchUpdated: {
+                    var z = Math.round(startZoom + Math.log(pinch.scale) / Math.LN2)
+                    mapPage.zoom = Math.max(1, Math.min(19, z))
                 }
             }
 
@@ -201,18 +259,6 @@ Page {
         anchors.centerIn: parent
         running: loading
         size: BusyIndicatorSize.Large
-    }
-
-    // Switch to the review list (logout lives in the list's pull-down menu).
-    IconButton {
-        anchors {
-            top: parent.top
-            right: parent.right
-            topMargin: Theme.paddingMedium
-            rightMargin: Theme.horizontalPageMargin
-        }
-        icon.source: "image://theme/icon-m-menu"
-        onClicked: pageStack.push(Qt.resolvedUrl("ReviewsPage.qml"))
     }
 
     // Zoom controls on the right edge, bottom — each button has its own

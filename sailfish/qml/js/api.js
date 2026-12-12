@@ -48,6 +48,44 @@ function geocode(query, onOk, onErr) {
     _call("geocode", function() { phemeClient.geocode(query) }, onOk, onErr)
 }
 
+// Place search for the map page's SearchResultsPage.
+//
+// Primary endpoint: GET /api/geocode?q=... — the server's Nominatim proxy,
+// expected to answer with a JSON array of results shaped like
+//   [ { "display_name": "...", "lat": "...", "lon": "...",
+//       "type": "...", "address": { ... } }, ... ]
+//
+// Fallback: when the server offers no place-search endpoint (or it errors),
+// fetch all reviews and filter client-side on the review's place name,
+// collapsing to one entry per distinct place.
+function searchPlaces(query, onOk, onErr) {
+    geocode(query, function(results) {
+        onOk(results)
+    }, function(err) {
+        reviews(1000, 0, "all", "", function(items) {
+            var needle = query.trim().toLowerCase()
+            var seen = {}
+            var places = []
+            for (var i = 0; i < items.length; i++) {
+                var r = items[i]
+                var name = (r.place_name || "").trim()
+                if (name.length === 0) continue
+                if (needle.length > 0 && name.toLowerCase().indexOf(needle) === -1) continue
+                var key = name.toLowerCase()
+                if (seen[key]) continue
+                seen[key] = true
+                places.push({
+                    display_name: name,
+                    lat: String(r.latitude),
+                    lon: String(r.longitude),
+                    address: r.place_address || ""
+                })
+            }
+            onOk(places)
+        }, onErr)
+    })
+}
+
 // Download one OSM tile into the on-disk cache (identified User-Agent) and
 // call onOk with the local file path. The completion tag is "tile:z:x:y".
 function tile(z, x, y, onOk, onErr) {
