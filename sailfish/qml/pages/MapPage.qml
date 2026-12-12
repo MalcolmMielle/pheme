@@ -175,6 +175,22 @@ Page {
                 }
             }
 
+            // --- pinch-zoom ---
+            // Declared BEFORE the pan MouseArea so the MouseArea stays on
+            // top and single-finger drags pan the map; the PinchArea only
+            // engages on multi-touch. (The reverse order makes the
+            // PinchArea steal the touch points and panning stops working.)
+            PinchArea {
+                anchors.fill: parent
+                pinch.target: null
+                property real startZoom: 0
+                onPinchStarted: startZoom = mapPage.zoom
+                onPinchUpdated: {
+                    var z = Math.round(startZoom + Math.log(pinch.scale) / Math.LN2)
+                    mapPage.zoom = Math.max(1, Math.min(19, z))
+                }
+            }
+
             // --- pan (below the pins so pin taps still work) ---
             MouseArea {
                 anchors.fill: parent
@@ -192,25 +208,19 @@ Page {
                     var z = mapPage.zoom
                     var scale = 256.0 * Math.pow(2, z)
                     var dLon = (startX - mouse.x) / scale * 360.0
-                    var dLatPx = (startY - mouse.y) / scale * 256.0
+                    // Screen px are 1:1 with world px at this zoom — do NOT
+                    // divide the vertical delta by 2^z again, or vertical
+                    // panning becomes imperceptible.
+                    var dLatPx = startY - mouse.y
                     mapPage.centerLon = startLon + dLon
-                    // latitude from pixel delta (inverse mercator, approximate)
+                    // latitude from pixel delta (exact inverse mercator).
+                    // NOTE: Qt 5.6's JS engine has no Math.sinh (ES2015) —
+                    // without this, the assignment throws a TypeError and
+                    // vertical panning silently does nothing.
                     var y0 = mapPage.latToY(startLat, z)
-                    var r = Math.PI * (1 - 2 * (y0 + dLatPx) / (256.0 * Math.pow(2, z)))
-                    mapPage.centerLat = Math.atan(Math.sinh(r)) * 180.0 / Math.PI
-                }
-            }
-
-            // --- pinch-zoom (multi-touch only; single-touch drags still
-            //     pan via the MouseArea above) ---
-            PinchArea {
-                anchors.fill: parent
-                pinch.target: null
-                property real startZoom: 0
-                onPinchStarted: startZoom = mapPage.zoom
-                onPinchUpdated: {
-                    var z = Math.round(startZoom + Math.log(pinch.scale) / Math.LN2)
-                    mapPage.zoom = Math.max(1, Math.min(19, z))
+                    var r = Math.PI * (1 - 2 * (y0 + dLatPx) / scale)
+                    var sinh = (Math.exp(r) - Math.exp(-r)) / 2
+                    mapPage.centerLat = Math.atan(sinh) * 180.0 / Math.PI
                 }
             }
 
