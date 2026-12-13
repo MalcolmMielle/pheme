@@ -1,0 +1,13 @@
+# Forgejo Actions pipeline for harbour-pheme (Sailfish OS client)
+
+name: Sailfish
+
+on: [push]
+
+jobs:
+  build:
+    runs-on: sailfish
+    steps:
+      - uses: actions/checkout@v4
+      - run: chmod -R a+rX sailfish
+      - run: cd sailfish && sfdk build
