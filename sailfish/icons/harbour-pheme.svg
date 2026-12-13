@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 86 86" width="86" height="86">
+  <!-- Sailfish OS app icon per sailfishos.org/design/icons: the official
+       template base shape ("double" shape: two diagonally opposite rounded
+       corners, the other two square; 85.4 px on the 86 px canvas with a
+       0.3 px anti-aliasing gap), filled with the web app's brand gradient,
+       and the Pheme pin motif in white with the star knocked out. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="86" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5b5bd6"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#g)" d="M84.277,0.3H43C19.417,0.3,0.3,19.418,0.3,43v41.277c0,0.786,0.637,1.423,1.423,1.423H43c23.583,0,42.7-19.118,42.7-42.7V1.723C85.7,0.937,85.063,0.3,84.277,0.3z"/>
+  <path fill="#ffffff" fill-rule="evenodd" transform="translate(16,16) scale(2.25)"
+    d="M12 1.8a7.2 7.2 0 0 0-7.2 7.2c0 5.4 7.2 13.2 7.2 13.2s7.2-7.8 7.2-13.2A7.2 7.2 0 0 0 12 1.8z
+       M12 6.1l1.25 2.53 2.79.4-2.02 1.97.48 2.78L12 12.65l-2.5 1.31.48-2.78-2.02-1.97 2.79-.4z"/>
+</svg>

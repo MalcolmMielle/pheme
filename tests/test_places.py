@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
+from cachetools import TTLCache
 from fastapi import HTTPException
 
 from app.config import Config, config
@@ -172,10 +173,17 @@ class TestPlaceIdentity(unittest.TestCase):
 
 
 class _FakeResp:
-    def __init__(self, status_code: int, data=None, text: str | None = None):
+    def __init__(
+        self,
+        status_code: int,
+        data=None,
+        text: str | None = None,
+        content: bytes | None = None,
+    ):
         self.status_code = status_code
         self._data = data if data is not None else {}
         self.text = text if text is not None else json.dumps(self._data)
+        self.content = content if content is not None else b""
 
     def json(self):
         return self._data
@@ -351,6 +359,90 @@ class TestNominatimProxy(AsyncTestCase):
         (tests build their own instance per test — no shared reset needed)."""
         assert self.places._cache == {}
         assert self.places._last_request == 0.0
+
+
+class TestTileProxy(AsyncTestCase):
+    """Places.tile — the OSM tile proxy: server-side LRU+TTL cache (only 200s
+    cached), and upstream failures mapped to 502 without being cached."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.places = Places(decimals=4, base_url="http://testserver")
+
+    async def _tile(self, get_impl, z=10, x=500, y=300):
+        with patch("app.places.places.httpx.AsyncClient", _fake_client(get_impl)):
+            return await self.places.tile(z, x, y)
+
+    async def test_caches_200_and_serves_from_cache(self):
+        calls: list[str] = []
+
+        async def get_impl(url, params):
+            calls.append(url)
+            return _FakeResp(200, content=b"PNG")
+
+        assert await self._tile(get_impl) == (b"PNG", 200)
+        assert await self._tile(get_impl) == (b"PNG", 200)
+        assert len(calls) == 1  # second request served from the cache
+
+    async def test_upstream_non_200_maps_to_502_and_is_not_cached(self):
+        calls: list[str] = []
+
+        async def get_impl(url, params):
+            calls.append(url)
+            return _FakeResp(503, content=b"nope")
+
+        for _ in range(2):
+            with self.assertRaises(HTTPException) as cm:
+                await self._tile(get_impl)
+            assert cm.exception.status_code == 502
+        assert len(calls) == 2  # errors are never cached
+
+    async def test_request_error_maps_to_502(self):
+        async def get_impl(url, params):
+            raise httpx.RequestError("connection refused")
+
+        with self.assertRaises(HTTPException) as cm:
+            await self._tile(get_impl)
+        assert cm.exception.status_code == 502
+
+    async def test_out_of_range_is_404(self):
+        with self.assertRaises(HTTPException) as cm:
+            await self.places.tile(20, 0, 0)
+        assert cm.exception.status_code == 404
+
+    async def test_lru_evicts_only_the_coldest_tile(self):
+        """Past maxsize, the least recently used tile is evicted; recently
+        used tiles stay cached (no full-cache clear)."""
+        self.places._tile_cache = TTLCache(maxsize=2, ttl=3600.0)
+        calls: list[str] = []
+
+        async def get_impl(url, params):
+            calls.append(url)
+            return _FakeResp(200, content=url.encode())
+
+        await self._tile(get_impl, 1, 0, 0)  # A
+        await self._tile(get_impl, 1, 1, 0)  # B
+        await self._tile(get_impl, 1, 0, 0)  # A again — now hotter than B
+        await self._tile(get_impl, 1, 1, 1)  # C — evicts B, not A
+        assert len(calls) == 3
+        await self._tile(get_impl, 1, 0, 0)  # A still cached
+        await self._tile(get_impl, 1, 1, 1)  # C still cached
+        assert len(calls) == 3
+        await self._tile(get_impl, 1, 1, 0)  # B was evicted → refetched
+        assert len(calls) == 4
+
+    async def test_ttl_expiry_refetches(self):
+        self.places._tile_cache = TTLCache(maxsize=10, ttl=0.05)
+        calls: list[str] = []
+
+        async def get_impl(url, params):
+            calls.append(url)
+            return _FakeResp(200, content=b"PNG")
+
+        await self._tile(get_impl)
+        await asyncio.sleep(0.1)
+        await self._tile(get_impl)
+        assert len(calls) == 2
 
 
 class TestReverseGeocodePoiPriority(AsyncTestCase):

@@ -1,7 +1,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 
-// Read-only 1–5 star display. rating is an int; size scales the glyphs.
+// Read-only 1-5 star display. rating is an int; size scales the glyphs.
 Row {
     id: root
     property int rating: 0

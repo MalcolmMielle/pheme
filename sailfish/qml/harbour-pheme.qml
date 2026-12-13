@@ -60,7 +60,7 @@ ApplicationWindow {
         pageStack.replace(Qt.resolvedUrl("pages/LoginPage.qml"), {}, PageStackAction.Immediate)
     }
 
-    function openReviews() {
+    function openMapPage() {
         pageStack.replace(Qt.resolvedUrl("pages/MapPage.qml"), {}, PageStackAction.Immediate)
     }
 }
