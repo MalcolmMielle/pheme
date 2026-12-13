@@ -391,8 +391,13 @@ class TestReviewsAPI(AsyncTestCase):
             mock_places.nominatim_get = fake_nominatim_get
             resp = await self.client.get(
                 "/api/geocode",
-                params={"q": "cafe", "min_lat": 46.0, "max_lat": 47.0,
-                        "min_lng": 6.0, "max_lng": 7.0},
+                params={
+                    "q": "cafe",
+                    "min_lat": 46.0,
+                    "max_lat": 47.0,
+                    "min_lng": 6.0,
+                    "max_lng": 7.0,
+                },
             )
             assert resp.status_code == 200
             assert captured["viewbox"] == "6.0,47.0,7.0,46.0"

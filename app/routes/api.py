@@ -139,7 +139,10 @@ async def api_geocode(
     viewport via Nominatim's ``viewbox`` + ``bounded=1``.
     """
     params: dict[str, Any] = {
-        "q": q, "format": "json", "limit": limit, "addressdetails": 1,
+        "q": q,
+        "format": "json",
+        "limit": limit,
+        "addressdetails": 1,
     }
     if None not in (min_lat, max_lat, min_lng, max_lng):
         # Nominatim viewbox order: left, top, right, bottom
