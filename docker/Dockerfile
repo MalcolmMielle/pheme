@@ -9,6 +9,7 @@ FROM ubuntu:22.04
 
 RUN apt-get update && \
     apt-get install -y wget docker.io \
+        libatomic1 \
         libgl1 libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 \
         libxcb1 libxcb-glx0 libxcb-shape0 libxcb-xfixes0 libxcb-sync1 \
         libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
