@@ -19,6 +19,22 @@ RUN apt-get update && \
         libwayland-egl1 libwayland-client0 libwayland-server0 libwayland-cursor0 \
         libharfbuzz0b libfreetype6 libpng16-16
 
+# Node.js, installed system-wide so it is on PATH for every user and every
+# pipeline step (nvm in a workflow step does not survive to the next step,
+# because each `run:` is a fresh shell). Installed from the official binary
+# tarball, verified against nodejs.org's published SHA256 sums — no remote
+# script is piped into a shell at build time.
+ARG NODE_VERSION=v26.15.0
+RUN cd /tmp && \
+    node_arch="$(dpkg --print-architecture | sed 's/^amd64$/x64/')" && \
+    pkg="node-${NODE_VERSION}-linux-${node_arch}.tar.gz" && \
+    wget -q "https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt" && \
+    wget -q "https://nodejs.org/dist/${NODE_VERSION}/${pkg}" && \
+    grep "${pkg}" SHASUMS256.txt | sha256sum -c - && \
+    tar -xzf "${pkg}" -C /usr/local --strip-components=1 && \
+    rm -f "${pkg}" SHASUMS256.txt && \
+    node --version && npm --version
+
 # The Sailfish SDK installer refuses to run as root; install as a normal user.
 RUN useradd -m -s /bin/bash builder
 
