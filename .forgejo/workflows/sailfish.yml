@@ -11,3 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: chmod -R a+rX sailfish
       - run: cd sailfish && sfdk build
+      # Harbour intake validation of the built RPM (sfdk's built-in checker)
+      - run: sfdk check -s harbour sailfish/RPMS/harbour-pheme-*.rpm
