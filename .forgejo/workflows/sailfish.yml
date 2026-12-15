@@ -9,7 +9,11 @@ jobs:
     runs-on: sailfish
     steps:
       - uses: actions/checkout@v4
+      # Modes are preserved into the RPM and the build engine container runs
+      # as a different UID: make the tree world-readable (a+rX, not a+rwx).
       - run: chmod -R a+rX sailfish
-      - run: cd sailfish && sfdk build
+      # sfdk-ci (baked into sailfish-build-env) points DOCKER_HOST at the dind
+      # daemon and mirrors the workspace mount into dind before running sfdk.
+      - run: cd sailfish && sfdk-ci build
       # Harbour intake validation of the built RPM (sfdk's built-in checker)
-      - run: sfdk check -s harbour sailfish/RPMS/harbour-pheme-*.rpm
+      - run: sfdk-ci check -s harbour sailfish/RPMS/harbour-pheme-*.rpm

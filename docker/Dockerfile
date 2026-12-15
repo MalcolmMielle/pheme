@@ -61,5 +61,43 @@ ENV PATH="/home/builder/SailfishOS/bin:${PATH}"
 USER builder
 RUN sfdk config --global target=SailfishOS-5.1.0.11-i486
 
+# Jobs run as root (the image's default user), so root needs the same sfdk
+# config that was just written for builder.
 USER root
+RUN mkdir -p /root/.config/SailfishSDK && \
+    cp /home/builder/.config/SailfishSDK/sfdk.conf /root/.config/SailfishSDK/sfdk.conf
+
+# Qt wants XDG_RUNTIME_DIR; the dir must exist with mode 0700.
+ENV XDG_RUNTIME_DIR=/tmp/xdg-runtime
+RUN mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+
+# sfdk wrapper for the Forgejo dind runner. The job container gets no docker
+# socket (the runner uses tcp://docker-in-docker:2375 and docker_host:
+# automount only mounts unix sockets), so reach dind via the job network's
+# default gateway, where dockerd listens on 2375. The job workspace
+# ($GITHUB_WORKSPACE, /workspace/<owner>/<repo>) is a mount inside the job
+# container, and dind resolves bind-mount sources in its own filesystem, so
+# mirror that mount into dind at the same path: field 5 of its mountinfo line
+# is the mount point, field 4 the source root in the daemon's filesystem.
+# Without this the build engine's bind mount of the project would be empty.
+COPY <<'EOF' /usr/local/bin/sfdk-ci
+#!/bin/sh
+set -e
+export DOCKER_HOST="tcp://$(ip route | awk '/default/{print $3}'):2375"
+WS="${GITHUB_WORKSPACE:-/workspace}"
+MNT_SRC=$(awk -v ws="$WS" '$5 == ws || index(ws, $5 "/") == 1 {
+  if (length($5) > max) { max = length($5); mnt = $5; src = $4 }
+} END { print mnt, src }' /proc/self/mountinfo)
+MNT="${MNT_SRC%% *}"
+SRC="${MNT_SRC#* }"
+if [ -z "$SRC" ]; then
+  echo "sfdk-ci: no mount backing '$WS' found in /proc/self/mountinfo" >&2
+  exit 1
+fi
+docker run --rm -v /:/hostroot sailfish-build-env:latest \
+  sh -c "mkdir -p \"/hostroot$(dirname "$MNT")\" && rm -rf \"/hostroot$MNT\" && ln -s '$SRC' \"/hostroot$MNT\""
+exec sfdk "$@"
+EOF
+RUN chmod +x /usr/local/bin/sfdk-ci
+
 WORKDIR /workspace
