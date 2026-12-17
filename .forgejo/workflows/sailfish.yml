@@ -1,4 +1,12 @@
 # Forgejo Actions pipeline for harbour-pheme (Sailfish OS client)
+#
+# The job container IS the Sailfish SDK build engine image (docker/Dockerfile):
+# the runner's dind sidecar only starts job containers, the job itself never
+# runs docker commands. So instead of `sfdk build` / `sfdk check` (which would
+# need a docker daemon sharing the job's namespace and filesystem), the steps
+# run the same commands the SDK runs inside the engine, directly:
+#   mb2 -t <target> build                 == sfdk build
+#   rpmvalidation.sh <rpm>                == sfdk check -s harbour
 
 name: Sailfish
 
@@ -9,11 +17,21 @@ jobs:
     runs-on: sailfish
     steps:
       - uses: actions/checkout@v4
-      # Modes are preserved into the RPM and the build engine container runs
-      # as a different UID: make the tree world-readable (a+rX, not a+rwx).
+      # File modes are preserved into the RPM: make the tree world-readable
+      # (a+rX, not a+rwx) before building.
       - run: chmod -R a+rX sailfish
-      # sfdk-ci (baked into sailfish-build-env) points DOCKER_HOST at the dind
-      # daemon and mirrors the workspace mount into dind before running sfdk.
-      - run: cd sailfish && sfdk-ci build
-      # Harbour intake validation of the built RPM (sfdk's built-in checker)
-      - run: sfdk-ci check -s harbour sailfish/RPMS/harbour-pheme-*.rpm
+      # sb2 sessions (the build sandbox inside the engine) only map /home/mersdk,
+      # not the runner's workspace dir — so build from a copy under /home/mersdk
+      # and copy the RPMs back afterwards.
+      - run: rm -rf /home/mersdk/build && cp -a sailfish /home/mersdk/build && chown -R 1000:1000 /home/mersdk/build
+      - name: Build RPM
+        run: su -s /bin/sh mersdk -c 'export HOME=/home/mersdk; cd /home/mersdk/build && mb2 -t SailfishOS-5.1.0.11-i486 build'
+      - name: Harbour validation
+        run: su -s /bin/sh mersdk -c 'export HOME=/home/mersdk; cd /home/mersdk/build && /usr/share/sdk-harbour-rpmvalidator/rpmvalidation.sh -c RPMS/harbour-pheme-*.rpm'
+      - name: Copy RPM back to workspace
+        run: cp -a /home/mersdk/build/RPMS sailfish/RPMS
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: harbour-pheme-rpm
+          path: sailfish/RPMS/harbour-pheme-*.rpm
