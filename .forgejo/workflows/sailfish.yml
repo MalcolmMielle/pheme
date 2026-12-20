@@ -1,0 +1,33 @@
+# Forgejo Actions pipeline for harbour-pheme (Sailfish OS client)
+#
+# The job container IS the Sailfish SDK build engine image (docker/Dockerfile):
+# the runner's dind sidecar only starts job containers, the job itself never
+# runs docker commands. So instead of `sfdk build` / `sfdk check` (which would
+# need a docker daemon sharing the job's namespace and filesystem), the steps
+# run the same commands the SDK runs inside the engine, directly:
+#   mb2 -t <target> build                 == sfdk build
+#   rpmvalidation.sh <rpm>                == sfdk check -s harbour
+
+name: Sailfish
+
+on: [push]
+
+jobs:
+  build:
+    runs-on: sailfish
+    steps:
+      - uses: actions/checkout@v4
+      # File modes are preserved into the RPM: make the tree world-readable
+      # (a+rX, not a+rwx) before building.
+      - run: chmod -R a+rX sailfish
+      # sb2 sessions (the build sandbox inside the engine) only map /home/mersdk,
+      # not the runner's workspace dir — so build from a copy under /home/mersdk
+      # and copy the RPMs back afterwards.
+      - run: rm -rf /home/mersdk/build && cp -a sailfish /home/mersdk/build && chown -R 1000:1000 /home/mersdk/build
+      - name: Build RPM
+        run: su -s /bin/sh mersdk -c 'export HOME=/home/mersdk; cd /home/mersdk/build && mb2 -t SailfishOS-5.1.0.11-i486 build'
+      - name: Harbour validation
+        run: su -s /bin/sh mersdk -c 'export HOME=/home/mersdk; cd /home/mersdk/build && /usr/share/sdk-harbour-rpmvalidator/rpmvalidation.sh -c RPMS/harbour-pheme-*.rpm'
+      # No artifact upload here: regular pushes only build+validate. On v* tag
+      # pushes, release.yml builds the RPM and attaches it to the Forgejo
+      # release (same-run artifact sharing; Forgejo has no cross-run download).

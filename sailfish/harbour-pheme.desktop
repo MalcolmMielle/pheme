@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Pheme
-Exec=/usr/bin/harbour-pheme
+Exec=harbour-pheme
 Icon=harbour-pheme
 X-Nemo-Application-Type=silica-qt5
 X-Sailfish-Handle-URI=none
