@@ -42,6 +42,29 @@ export interface Me {
   is_admin: boolean;
   /** This server's actor URI for the user, e.g. "http://localhost:8000/actor/alice". */
   actor_uri: string;
+  /** The user's visible POI type subset (catalog ids), or null when they
+   *  never chose one — all types visible. Saved via PUT /api/me/poi-types. */
+  poi_types: string[] | null;
+}
+
+/** One tile match of a POI type — the OpenMapTiles `poi` source-layer
+ *  `class`, optionally narrowed by `subclass` (the specific OSM value when
+ *  the class is a broad group like "shop" or "lodging"). */
+export interface PoiTypeMatch {
+  class: string;
+  subclass?: string;
+}
+
+/** One entry of the POI type catalog, from `GET /api/poi-types` — the
+ *  single source of truth for which place types are displayed on the map
+ *  and reviewable (app/places/poi_types.py, docs/poi-types.md). */
+export interface PoiType {
+  id: string;
+  label: string;
+  group: string;
+  match: PoiTypeMatch[];
+  /** OSM tag specs (key or key=value) — the backend reviewable filter. */
+  specs: string[];
 }
 
 /** One entry of the logged-in user's following list, from `GET /api/me/following`. */

@@ -43,30 +43,34 @@ class TestPlaceDecimalsConfig(unittest.TestCase):
         assert places.decimals == config.place_decimals
 
 
-class TestReviewableTagsConfig(unittest.TestCase):
-    """REVIEWABLE_TAGS is a runtime parameter (env var → config → Places):
-    the filter of which OSM places can be reviewed."""
+class TestReviewableFilter(unittest.TestCase):
+    """The reviewable-places filter: the catalog-derived default
+    (app.places.poi_types) and the spec parsing/matching machinery."""
 
-    def test_default_is_the_full_place_key_list(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("REVIEWABLE_TAGS", None)
-            assert Config().reviewable_tags == Places.DEFAULT_REVIEWABLE_TAGS
-            assert "shop" in Config().reviewable_tags
-            assert "highway" in Config().reviewable_tags
-            # The default excludes utility amenities via !-specs.
-            assert "!amenity=toilets" in Config().reviewable_tags
-            assert "!amenity=bench" in Config().reviewable_tags
-            # …and includes peaks and passes.
-            assert "natural=peak" in Config().reviewable_tags
-            assert "natural=saddle" in Config().reviewable_tags
+    @staticmethod
+    def _with_specs(spec: str) -> Places:
+        """A Places whose filter is an arbitrary spec list — exercises the
+        parsing/matching machinery without the catalog default."""
+        p = Places(decimals=4)
+        p._reviewable_specs = Places._parse_reviewable_tags(spec)
+        return p
 
-    def test_env_override(self):
-        with patch.dict(os.environ, {"REVIEWABLE_TAGS": "shop,amenity=restaurant"}):
-            assert Config().reviewable_tags == "shop,amenity=restaurant"
+    def test_default_is_catalog_derived(self):
+        default = Places.DEFAULT_REVIEWABLE_TAGS
+        # Catalog specs (granular) plus the non-POI specs.
+        assert "amenity=restaurant" in default
+        assert "shop=clothes" in default
+        assert "highway" in default
+        # …and includes peaks and passes.
+        assert "natural=peak" in default
+        assert "natural=saddle" in default
+        # No negation specs: exclusions happen by omission from the
+        # catalog, not via !-specs.
+        assert "!" not in default
 
-    def test_singleton_uses_config(self):
+    def test_singleton_uses_catalog_default(self):
         assert places._reviewable_specs == Places._parse_reviewable_tags(
-            config.reviewable_tags
+            Places.DEFAULT_REVIEWABLE_TAGS
         )
 
     def test_spec_parsing(self):
@@ -78,18 +82,18 @@ class TestReviewableTagsConfig(unittest.TestCase):
         ]
 
     def test_filter_controls_candidates(self):
-        """With REVIEWABLE_TAGS=shop only shops pass; amenity nodes don't."""
-        p = Places(decimals=4, reviewable_tags="shop")
+        """With a shop-only spec list only shops pass; amenity nodes don't."""
+        p = self._with_specs("shop")
         assert p._reviewable_match({"shop": "supermarket"}) == "shop"
         assert p._reviewable_match({"amenity": "restaurant"}) is None
         assert p._reviewable_match({"amenity": "toilets"}) is None
         # Negation excludes even when another spec matches.
-        p2 = Places(decimals=4, reviewable_tags="amenity,!amenity=toilets")
+        p2 = self._with_specs("amenity,!amenity=toilets")
         assert p2._reviewable_match({"amenity": "cafe"}) == "amenity"
         assert p2._reviewable_match({"amenity": "toilets"}) is None
         # No hardcoded exclusion: an explicitly listed spec matches, even a
-        # utility one — opting back in is purely the env var's business.
-        p3 = Places(decimals=4, reviewable_tags="amenity=toilets")
+        # utility one.
+        p3 = self._with_specs("amenity=toilets")
         assert p3._reviewable_match({"amenity": "toilets"}) == "amenity"
         # …while the default filter keeps utilities out.
         default = Places(decimals=4)
@@ -1048,7 +1052,7 @@ class TestOsmPoiSource(AsyncTestCase):
     async def test_unnamed_amenity_icons_get_synthesized_labels(self):
         """Map icons for unnamed amenities (library, toy library, …) appear
         with a label synthesized from the amenity value; utility amenities
-        (toilets, benches, …) stay out under the default REVIEWABLE_TAGS."""
+        (toilets, benches, …) stay out under the default catalog filter."""
         xml = (
             "<osm>"
             '<node id="1" lat="37.00001" lon="-122.0">'

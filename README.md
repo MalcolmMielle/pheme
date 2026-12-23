@@ -67,6 +67,8 @@ Click the **＋** button to write your own review.
 - [API reference](docs/api.md) — ActivityPub and JSON API endpoints
 - [Map styles](docs/map-styles.md) — customizing when basemap features and
   POI labels appear (zoom ranges, filters), and the style pipeline
+- [POI types](docs/poi-types.md) — the catalog of place types shown on the
+  map and reviewable (one list for both), and each user's visible subset
 
 ## Contribute & deploy
 

@@ -1,5 +1,6 @@
 """Actor CRUD operations and password helpers."""
 
+import json
 from typing import Any
 
 import bcrypt
@@ -95,6 +96,19 @@ async def set_actor_suspended(actor_id: int, is_suspended: bool) -> bool:
     cursor = await db.execute(
         "UPDATE actors SET is_suspended = ? WHERE id = ?",
         (1 if is_suspended else 0, actor_id),
+    )
+    await db.commit()
+    return cursor.rowcount > 0
+
+
+async def set_actor_poi_types(actor_id: int, types: list[str] | None) -> bool:
+    """Save an actor's visible POI type subset (catalog ids from
+    app.places.poi_types). ``None`` resets to "all types visible" (NULL).
+    Returns False if the actor doesn't exist."""
+    db = await get_db()
+    cursor = await db.execute(
+        "UPDATE actors SET poi_types = ? WHERE id = ?",
+        (json.dumps(types) if types is not None else None, actor_id),
     )
     await db.commit()
     return cursor.rowcount > 0

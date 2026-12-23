@@ -25,10 +25,16 @@ Three things decide whether a feature is visible at a given moment:
 | `react-app/scripts/add-liberty-poi.sh` | Regenerates `public/styles/` from upstream + the two inputs above. |
 | `react-app/src/mapStyle.ts` | Style list, picker labels, and the per-theme defaults (`AUTO_LIGHT` / `AUTO_DARK`). Not per-feature timing. |
 | Bright, Basic, OSM Liberty | Loaded remotely from upstream; to customize them, vendor them first (see below). |
+| `app/places/poi_types.py` + `react-app/src/poiFilter.ts` | **Runtime POI type filtering** — which place types are drawn at all (the catalog + each user's visible subset). Composed with the layer filters below at runtime via `map.setFilter` on every `poi` source-layer; no regeneration needed. See [POI types](poi-types.md). |
 
 The vendored styles are Positron, Fiord Color, Toner, Dark Matter and
 MapTiler 3D (the "+ POI" entries in the picker). Basic keeps its own single
 POI layer and is not modified.
+
+Note the two filtering levels compose: the runtime POI type filter (above)
+restricts *which types* are drawn, while the layer rules below control *when*
+(zoom, rank) and *how* each type is drawn. A type hidden by the user stays
+hidden regardless of its layer's zoom range.
 
 ## Mechanism 1: zoom range — `minzoom` / `maxzoom`
 

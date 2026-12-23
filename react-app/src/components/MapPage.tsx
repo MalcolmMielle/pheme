@@ -679,7 +679,7 @@ export default function MapPage({
         reviews={reviews}
         draft={draft}
         searchMarker={mapMarker}
-        userId={user?.id ?? null}
+        me={user}
         formOpen={formOpen}
         focus={focus}
         onBoundsChange={loadReviews}

@@ -8,6 +8,7 @@ resolution helpers at the bottom are shared with routes/follow.py.
 """
 
 import ipaddress
+import json
 import logging
 from typing import Any
 
@@ -29,9 +30,11 @@ from app.db import (
     get_following_actors,
     hash_password,
     list_local_actors,
+    set_actor_poi_types,
 )
 from app.config import config
 from app.places import AlreadyReviewed, places
+from app.places.poi_types import POI_TYPE_IDS, POI_TYPES
 from app.ratelimit import limiter
 from app.reviews import reviews
 from app.routes.activitypub import create_local_actor
@@ -64,6 +67,11 @@ async def api_me(request: Request) -> JSONResponse:
             "display_name": actor["display_name"],
             "is_admin": bool(actor.get("is_admin")),
             "actor_uri": actor["actor_uri"],
+            # The user's visible POI type subset (catalog ids), or null when
+            # they never chose one — all types visible.
+            "poi_types": (
+                json.loads(actor["poi_types"]) if actor.get("poi_types") else None
+            ),
         }
     )
 
@@ -78,6 +86,41 @@ async def api_meta() -> JSONResponse:
             "place_decimals": config.place_decimals,
         }
     )
+
+
+@router.get("/api/poi-types")
+async def api_poi_types() -> JSONResponse:
+    """The POI type catalog — the single source of truth for which place
+    types the map displays and which are reviewable (app.places.poi_types).
+    Public: the SPA needs it logged out too (anonymous users keep their
+    visible subset in localStorage instead of their account)."""
+    return JSONResponse({"types": POI_TYPES})
+
+
+class PoiTypesPayload(BaseModel):
+    """PUT /api/me/poi-types body: the visible subset, or null to reset."""
+
+    types: list[str] | None = None
+
+
+@router.put("/api/me/poi-types")
+async def api_update_poi_types(
+    payload: PoiTypesPayload, actor: dict = Depends(get_current_user)
+) -> JSONResponse:
+    """Save the logged-in user's visible POI type subset to their account
+    (so it follows them across devices). ``types`` is a list of catalog ids
+    from GET /api/poi-types, or null to reset to "all types visible".
+    Unknown ids are rejected with 400."""
+    ids = payload.types
+    if ids is not None:
+        unknown = sorted({i for i in ids if i not in POI_TYPE_IDS})
+        if unknown:
+            raise HTTPException(
+                400, f"Unknown POI type id(s): {', '.join(unknown)}"
+            )
+        ids = list(dict.fromkeys(ids))  # dedupe, keep order
+    await set_actor_poi_types(actor["id"], ids)
+    return JSONResponse({"status": "ok", "poi_types": ids})
 
 
 @router.get("/api/me/following")

@@ -47,6 +47,9 @@ async def init_db() -> aiosqlite.Connection:
         "ALTER TABLE actors ADD COLUMN password_hash TEXT",
         "ALTER TABLE actors ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE actors ADD COLUMN is_suspended INTEGER NOT NULL DEFAULT 0",
+        # The user's visible POI type subset (JSON array of catalog ids,
+        # NULL = all types visible) — see app.places.poi_types.
+        "ALTER TABLE actors ADD COLUMN poi_types TEXT",
         # Federated posts (e.g. Pixelfed photos) can carry attachments and no
         # rating — has_rating=0 means the stored rating is just a placeholder.
         "ALTER TABLE reviews ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'",
@@ -91,6 +94,8 @@ CREATE TABLE IF NOT EXISTS actors (
     is_local        INTEGER NOT NULL DEFAULT 1,
     password_hash   TEXT,
     is_admin        INTEGER NOT NULL DEFAULT 0,
+    -- JSON array of visible POI type ids (app.places.poi_types); NULL = all
+    poi_types       TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

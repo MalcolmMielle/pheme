@@ -24,6 +24,7 @@ from app.db.actors import (
     hash_password,
     list_local_actors,
     set_actor_admin,
+    set_actor_poi_types,
     set_actor_suspended,
     verify_password,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "list_local_actors",
     "set_actor_admin",
     "set_actor_suspended",
+    "set_actor_poi_types",
     "count_admins",
     "count_local_users",
     "delete_actor",

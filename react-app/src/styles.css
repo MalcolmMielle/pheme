@@ -1417,6 +1417,87 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
   cursor: pointer;
 }
 
+/* ── POI type picker (bottom-right, left of the style picker) ──────── */
+.poi-types {
+  position: absolute;
+  bottom: 52px;
+  right: 170px;
+  z-index: 1000;
+}
+.poi-types-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+.poi-types-btn:hover { background: var(--surface-elevated); }
+.poi-types-count { color: var(--text-secondary); font-size: 0.75rem; }
+.poi-types-panel {
+  position: absolute;
+  bottom: 42px;
+  right: 0;
+  width: 260px;
+  max-height: min(60vh, 480px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.poi-types-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.poi-types-close {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 4px;
+}
+.poi-types-close:hover { color: var(--text-primary); }
+.poi-types-groups { overflow-y: auto; overscroll-behavior: contain; }
+.poi-types-group h4 {
+  margin: 10px 0 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+.poi-types-group:first-child h4 { margin-top: 2px; }
+.poi-types-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.8125rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.poi-types-item input { accent-color: var(--accent); }
+.poi-types-hint {
+  margin: 8px 0 0;
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+}
+
 .maplibregl-popup-content .popup-rate-btn {
   display: block;
   width: 100%;
@@ -1590,6 +1671,18 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
     bottom: auto;
     right: 12px;
     height: 44px;
+  }
+  /* the POI type picker stacks below the style picker */
+  .poi-types {
+    top: calc(328px + env(safe-area-inset-top));
+    bottom: auto;
+    right: 12px;
+  }
+  .poi-types-btn { height: 44px; }
+  .poi-types-panel {
+    top: 52px;
+    bottom: auto;
+    max-height: 50vh;
   }
 
   /* review list scrolls inside the sheet */

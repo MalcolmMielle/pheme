@@ -7,6 +7,7 @@ import type {
   MapBounds,
   Me,
   NominatimResult,
+  PoiType,
   ReverseGeocodeResult,
   Review,
   ReviewScope,
@@ -228,6 +229,42 @@ export async function reverseGeocode(
   if (!resp.ok) return null;
   const data = await resp.json();
   return typeof data.display_name === "string" ? data : null;
+}
+
+/** The POI type catalog, from `GET /api/poi-types` — public, cached
+ *  module-level (it only changes on a server deploy). */
+let poiTypesPromise: Promise<PoiType[]> | null = null;
+export function fetchPoiTypes(): Promise<PoiType[]> {
+  if (!poiTypesPromise) {
+    poiTypesPromise = fetch("/api/poi-types", {
+      headers: { Accept: "application/json" },
+    })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`GET /api/poi-types failed: ${resp.status}`);
+        return resp.json();
+      })
+      .then((data) => data.types as PoiType[])
+      .catch((err) => {
+        poiTypesPromise = null; // allow a retry on the next call
+        throw err;
+      });
+  }
+  return poiTypesPromise;
+}
+
+/** Save the logged-in user's visible POI type subset to their account
+ *  (PUT /api/me/poi-types). `null` resets to "all types visible".
+ *  Resolves with the raw Response so callers can handle 401. */
+export async function updateMyPoiTypes(types: string[] | null): Promise<Response> {
+  return fetchWithCsrf("/api/me/poi-types", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ types }),
+  });
 }
 
 /** Public server metadata, from `GET /api/meta`. */

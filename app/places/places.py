@@ -32,6 +32,9 @@ from fastapi.responses import JSONResponse
 
 from app.config import config
 from app.places.place import Place
+from app.places.poi_types import (
+    DEFAULT_REVIEWABLE_TAGS as CATALOG_DEFAULT_REVIEWABLE_TAGS,
+)
 
 logger = logging.getLogger("pheme")
 
@@ -91,21 +94,12 @@ class Places:
     #: fall back to the plain Nominatim result — never a 502.
     OSM_MAP_URL = "https://api.openstreetmap.org/api/0.6/map"
     OSM_MIN_INTERVAL = 1.0
-    #: Which OSM places can be reviewed — the candidate filter. Comma-
-    #: separated specs, each ``key`` or ``key=value`` (prefix ``!`` to
-    #: exclude, e.g. ``!amenity=toilets``). The default covers POIs, roads,
-    #: localities and peaks/passes (``natural=peak``/``natural=saddle``).
-    #: Configurable via the REVIEWABLE_TAGS env var → config.reviewable_tags
-    #: → the ``reviewable_tags`` constructor arg (this constant is the
-    #: default). Keep in sync with the default in app/config.py.
-    DEFAULT_REVIEWABLE_TAGS = (
-        "shop,office,tourism,leisure,healthcare,emergency,craft,historic,"
-        "man_made,amenity,place,highway,natural=peak,natural=saddle,"
-        "!amenity=toilets,!amenity=bench,!amenity=waste_basket,"
-        "!amenity=drinking_water,!amenity=sanitary_dump_station,"
-        "!amenity=recycling,!amenity=charging_station,!amenity=vending_machine,"
-        "!amenity=water_point,!amenity=compressed_air"
-    )
+    #: Which OSM places can be reviewed — the candidate filter. Derived from
+    #: the POI type catalog (app.places.poi_types): every catalog type's OSM
+    #: specs plus the non-POI specs (roads, localities, peaks/passes), so the
+    #: reviewable set and the map's displayed set are the same by
+    #: construction. No override — the catalog is the only filter.
+    DEFAULT_REVIEWABLE_TAGS = CATALOG_DEFAULT_REVIEWABLE_TAGS
     #: Search radius (meters) for places around a click — small on purpose:
     #: a 20 m bbox keeps the OSM ``map`` call fast (it returns the full XML
     #: of the area). A peak is found when the click lands near its node (a
@@ -153,7 +147,6 @@ class Places:
         self,
         decimals: int,
         base_url: str = "",
-        reviewable_tags: str | None = None,
     ) -> None:
         if not 1 <= decimals <= Place.MAX_DECIMALS:
             raise ValueError(
@@ -161,7 +154,7 @@ class Places:
             )
         self.decimals = decimals
         self._reviewable_specs = self._parse_reviewable_tags(
-            reviewable_tags or self.DEFAULT_REVIEWABLE_TAGS
+            self.DEFAULT_REVIEWABLE_TAGS
         )
         self._headers = {
             "User-Agent": f"Pheme/0.1 ({base_url})",
@@ -290,7 +283,8 @@ class Places:
 
     @staticmethod
     def _parse_reviewable_tags(spec: str) -> list[tuple[bool, str, str | None]]:
-        """Parse a REVIEWABLE_TAGS value into (negated, key, value) specs."""
+        """Parse a comma-separated tag-spec string (``key`` or ``key=value``,
+        ``!``-prefixed to exclude) into (negated, key, value) specs."""
         out: list[tuple[bool, str, str | None]] = []
         for part in spec.split(","):
             part = part.strip()
@@ -306,7 +300,8 @@ class Places:
     def _reviewable_match(self, tags: dict[str, Any]) -> str | None:
         """The tag key by which this element passes the reviewable-places
         filter, or None when it doesn't. ``!``-negated specs exclude; the
-        filter is fully controlled by REVIEWABLE_TAGS."""
+        filter is fully controlled by the spec list (the catalog-derived
+        default)."""
         matched = None
         for negated, key, value in self._reviewable_specs:
             if key not in tags:
@@ -332,7 +327,7 @@ class Places:
         self, lat: float, lon: float, radius: float | None = None, limit: int = 8
     ) -> list[dict[str, Any]]:
         """Reviewable places around a point, via the OSM API map bbox —
-        nodes, ways and relations whose tags pass the REVIEWABLE_TAGS filter.
+        nodes, ways and relations whose tags pass the reviewable-places filter.
         Unnamed matches qualify too (except unnamed roads and other unnamed
         roadside features) — they get a synthesized label from the matched
         tag's value ("Playground", "Library", "Motorcycle parking", …),
@@ -428,7 +423,7 @@ class Places:
     async def _osm_map_elements(
         self, lat: float, lon: float, radius: float
     ) -> list[dict[str, Any]] | None:
-        """OSM elements carrying one of the REVIEWABLE_TAGS keys, in a bbox
+        """OSM elements carrying one of the reviewable spec keys, in a bbox
         around a point, via the OSM API ``map`` call — the candidate source
         for reverse geocoding. Returns
         ``[{"tags", "lat", "lon"}]`` (ways/relations get the centroid of
@@ -579,7 +574,7 @@ class Places:
         the click rather than the commerce on it. So:
 
         - the closest reviewable place (OSM API bbox, small radius — entries
-          passing the REVIEWABLE_TAGS filter), is prepended to the display
+          passing the reviewable-places filter), is prepended to the display
           name:
           "McDonald's, Place de la Gare, …" instead of "Toilets, …" or
           "Place de la Gare, 2, …"; transit stops get their kind prepended
@@ -592,8 +587,8 @@ class Places:
           reviewable kind (e.g. a parking, which often has no name in OSM)
           and the POI lookup finds nothing, its OSM type becomes the label:
           "Motorcycle parking, A1, Morges, …" — but objects excluded by the
-          REVIEWABLE_TAGS filter (utilities like toilets, benches, … by
-          default) get no label and never mask a nearby commerce;
+          reviewable filter (utilities like toilets, benches, … are not in
+          the catalog) get no label and never mask a nearby commerce;
         - if Nominatim itself fails (502), the POIs alone still answer;
           only when both fail does the request 502.
 
@@ -657,7 +652,7 @@ class Places:
         if label is None and reviewable_at_point and data.get("type"):
             # Unnamed reviewable place exactly at the point (e.g. a parking) —
             # label it from its OSM type instead of the street name. Places
-            # outside the REVIEWABLE_TAGS filter (toilets, …) get no label.
+            # outside the reviewable filter (toilets, …) get no label.
             label = _humanize_label(str(data["type"]))
         address = base_display
         if label and label.lower() not in base_display.lower():
@@ -691,10 +686,9 @@ class Places:
         return JSONResponse(data)
 
 
-#: The server's Places instance — bucket precision and reviewable-place
-#: filter from config (PLACE_DECIMALS / REVIEWABLE_TAGS).
+#: The server's Places instance — bucket precision from config
+#: (PLACE_DECIMALS); the reviewable filter is the catalog-derived default.
 places = Places(
     decimals=config.place_decimals,
     base_url=config.base_url,
-    reviewable_tags=config.reviewable_tags,
 )

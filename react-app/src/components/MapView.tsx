@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addProtocol, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import {
+  addProtocol,
+  setWorkerUrl,
+  type FilterSpecification,
+  type GeoJSONSource,
+} from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { Protocol } from "pmtiles";
 import Map, {
@@ -13,14 +18,19 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 import { formatRating, ratingColor } from "../api";
 import { useMapStyleUrl } from "../mapStyle";
+import { composePoiFilter } from "../poiFilter";
+import { usePoiTypesCatalog, useVisiblePoiTypes } from "../poiTypes";
 import { groupReviewsByPlace, placeKey, type ReviewPlace } from "../places";
 import MapStylePicker from "./MapStylePicker";
+import PoiTypePicker from "./PoiTypePicker";
 import Stars from "./Stars";
 import type {
   Draft,
   FocusTarget,
   MapBounds,
+  Me,
   PlaceSelection,
+  PoiTypeMatch,
   Review,
   SearchMarker,
 } from "../types";
@@ -354,8 +364,9 @@ interface MapViewProps {
   reviews: Review[];
   draft: Draft | null;
   searchMarker: SearchMarker | null;
-  /** Logged-in user's actor id, or null when logged out (popup edit button). */
-  userId: number | null;
+  /** The logged-in user, or null when logged out (popup edit button +
+   *  account-synced POI type subset). */
+  me: Me | null;
   formOpen: boolean;
   focus: FocusTarget | null;
   onBoundsChange: (bounds: MapBounds) => void;
@@ -375,7 +386,7 @@ export default function MapView({
   reviews,
   draft,
   searchMarker,
-  userId,
+  me,
   formOpen,
   focus,
   onBoundsChange,
@@ -388,6 +399,8 @@ export default function MapView({
   const mapStyle = useMapStyleUrl();
   const mapRef = useRef<MapRef | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** Logged-in user's actor id, or null when logged out (popup edit button). */
+  const userId = me?.id ?? null;
 
   // One marker per place, colored by the place's average rating.
   const places = useMemo(() => groupReviewsByPlace(reviews), [reviews]);
@@ -517,6 +530,58 @@ export default function MapView({
     };
   }, [loaded, userPosition, mapStyle]);
 
+  // ── POI type filtering ──────────────────────────────────────────────
+  // The catalog (the single source of truth, shared with the backend's
+  // reviewable filter) plus the user's visible subset decide which poi
+  // source-layer features are drawn. Non-catalog POIs are hidden too, so
+  // what is shown is exactly what can be clicked and reviewed.
+  const catalog = usePoiTypesCatalog();
+  const { enabled, toggle, showAll, hideAll } = useVisiblePoiTypes(me, catalog);
+  const poiMatches = useMemo<PoiTypeMatch[] | null>(() => {
+    if (!catalog || enabled === null) return null; // not ready — no filtering
+    return catalog.filter((t) => enabled.has(t.id)).flatMap((t) => t.match);
+  }, [catalog, enabled]);
+
+  // Original per-layer filters, captured fresh on every style load so
+  // repeated applications always compose from the pristine filter. A plain
+  // record, not a Map — the react-map-gl `Map` import shadows the global.
+  const poiOrigFilters = useRef<Record<string, unknown>>({});
+  useEffect(() => {
+    if (!loaded || poiMatches === null) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+    const apply = () => {
+      if (!map.isStyleLoaded()) return;
+      for (const layer of map.getStyle().layers) {
+        const l = layer as {
+          id: string;
+          "source-layer"?: string;
+          filter?: unknown;
+        };
+        if (l["source-layer"] !== "poi") continue;
+        if (!(l.id in poiOrigFilters.current)) {
+          poiOrigFilters.current[l.id] = l.filter;
+        }
+        map.setFilter(
+          l.id,
+          composePoiFilter(
+            poiOrigFilters.current[l.id],
+            poiMatches,
+          ) as FilterSpecification,
+        );
+      }
+    };
+    const onStyleLoad = () => {
+      poiOrigFilters.current = {};
+      apply();
+    };
+    map.on("style.load", onStyleLoad);
+    apply();
+    return () => {
+      map.off("style.load", onStyleLoad);
+    };
+  }, [loaded, mapStyle, poiMatches]);
+
   // The selected place's own marker is enough when it coincides with a
   // reviewed place — don't draw a second marker on top.
   const showSearchMarker =
@@ -625,6 +690,16 @@ export default function MapView({
         }}
       />
       <MapStylePicker />
+      {poiMatches !== null && catalog && enabled && (
+        <PoiTypePicker
+          catalog={catalog}
+          enabled={enabled}
+          synced={me !== null}
+          onToggle={toggle}
+          onShowAll={showAll}
+          onHideAll={hideAll}
+        />
+      )}
     </div>
   );
 }
