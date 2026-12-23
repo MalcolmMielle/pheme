@@ -550,8 +550,12 @@ export default function MapView({
       zoom={DEFAULT_ZOOM}
       zoomControl
     >
+      {/* Tiles go through the backend's /api/tiles proxy (LRU-cached, fetched
+          with a policy-compliant User-Agent) instead of tile.openstreetmap.org
+          directly — OSM's tile usage policy blocks generic client IPs. The
+          same-origin URL also works through the Vite dev-server proxy. */}
       <TileLayer
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        url="/api/tiles/{z}/{x}/{y}.png"
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         maxZoom={19}
       />
