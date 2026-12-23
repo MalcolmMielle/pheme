@@ -185,7 +185,10 @@ export interface FocusTarget {
   padBottom: number;
 }
 
-/** Structural subset of Leaflet's LatLngBounds (avoids importing Leaflet here). */
+/**
+ * Structural subset of MapLibre's LngLatBounds (avoids importing MapLibre
+ * here) — map.getBounds() satisfies it directly.
+ */
 export interface MapBounds {
   getSouth(): number;
   getNorth(): number;

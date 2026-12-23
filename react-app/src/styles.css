@@ -89,20 +89,18 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 .search-item, .profile-page, .profile-header, .profile-section, .profile-card,
 .following-list, .following-item, .admin-user-list, .admin-user, .map-search,
 .filter-input, .filter-chip,
-.leaflet-popup-content-wrapper, .leaflet-bar a {
+.maplibregl-popup-content, .maplibregl-ctrl-group button {
   transition: background-color .2s ease, border-color .2s ease, color .2s ease;
 }
 
 .app { position: fixed; inset: 0; overflow: hidden; }
 
 /* ── map ────────────────────────────────────────────────────────────── */
-.map { height: 100%; width: 100%; }
-.leaflet-container { background: var(--bg); font-family: inherit; }
+.map { position: relative; height: 100%; width: 100%; }
+.maplibregl-map { background: var(--bg); font-family: inherit; }
 
-/* Dark theme: invert the OSM tiles into a dark map. */
-:root[data-theme="dark"] .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.9) saturate(0.75);
-}
+/* Dark theme: the map switches to a dark vector style (MapView.tsx picks
+   the style from useTheme) — no raster inversion needed. */
 
 /* ── sidebar ────────────────────────────────────────────────────────── */
 .sidebar {
@@ -1308,7 +1306,7 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 .btn-danger-soft { background: var(--danger-soft); color: var(--danger); }
 .btn-danger-soft:hover:not(:disabled) { background: var(--danger-soft-strong); }
 
-/* ── map markers & popups (Leaflet) ─────────────────────────────────── */
+/* ── map markers & popups (MapLibre) ────────────────────────────────── */
 .custom-marker { background: transparent; border: none; }
 .marker-pin {
   transform-origin: 50% 100%;
@@ -1320,45 +1318,61 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 }
 .custom-marker:hover .marker-pin { filter: brightness(1.12); }
 
-.leaflet-popup-content-wrapper {
+/* The user's own position: blue dot with a white ring (the GPS accuracy
+   halo is drawn on the canvas by MapView). */
+.user-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #4285f4;
+  border: 2.5px solid #fff;
+  box-sizing: border-box;
+}
+
+.maplibregl-popup-content {
   background: var(--surface);
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg);
-}
-.leaflet-popup-tip {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: none;
-}
-.leaflet-popup-content {
-  margin: 12px 14px;
+  padding: 12px 14px;
   font-family: inherit;
   font-size: 0.875rem;
   line-height: 1.45;
 }
-.leaflet-popup-content strong { font-size: 0.9375rem; }
-.leaflet-popup-close-button { color: var(--text-secondary) !important; }
-.leaflet-bar {
+/* All popups anchor bottom (above the marker); the tip is a CSS triangle
+   and cannot carry the content's outline border. */
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+}
+.maplibregl-popup-content strong { font-size: 0.9375rem; }
+.maplibregl-popup-close-button { color: var(--text-secondary) !important; }
+.maplibregl-ctrl-group {
   border: 1px solid var(--border) !important;
   box-shadow: var(--shadow-md) !important;
   border-radius: var(--radius-sm) !important;
   overflow: hidden;
+  background: var(--surface) !important;
 }
-.leaflet-bar a {
+.maplibregl-ctrl-group button {
   background: var(--surface) !important;
   color: var(--text-primary) !important;
   border-bottom: 1px solid var(--border) !important;
 }
-.leaflet-bar a:hover { background: var(--surface-elevated) !important; }
-.leaflet-control-attribution {
+.maplibregl-ctrl-group button + button { border-top: none !important; }
+.maplibregl-ctrl-group button:last-child { border-bottom: none !important; }
+.maplibregl-ctrl-group button:hover { background: var(--surface-elevated) !important; }
+/* The zoom icons are dark SVGs — invert them in dark theme. */
+:root[data-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+.maplibregl-ctrl-attribution {
   background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
   color: var(--text-secondary) !important;
 }
-.leaflet-control-attribution a { color: var(--accent) !important; }
+.maplibregl-ctrl-attribution a { color: var(--accent) !important; }
 /* Keep the attribution clear of the locate button now in the bottom-right. */
-.leaflet-bottom.leaflet-right .leaflet-control-attribution { margin-right: 46px; }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attribution { margin-right: 46px; }
 
 /* ── locate control (bottom-right, over the map) ────────────────────── */
 .locate-btn {
@@ -1384,7 +1398,26 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 .locate-btn.locating svg { animation: locate-spin 1s linear infinite; }
 @keyframes locate-spin { to { transform: rotate(360deg); } }
 
-.leaflet-popup-content .popup-rate-btn {
+/* ── basemap style picker (bottom-right, above the locate button) ───── */
+.map-style-picker {
+  position: absolute;
+  bottom: 52px;
+  right: 10px;
+  z-index: 1000;
+  height: 34px;
+  max-width: 150px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.maplibregl-popup-content .popup-rate-btn {
   display: block;
   width: 100%;
   margin-top: 8px;
@@ -1399,8 +1432,8 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
   cursor: pointer;
   transition: background .2s, transform .1s;
 }
-.leaflet-popup-content .popup-rate-btn:hover { background: var(--accent-hover); }
-.leaflet-popup-content .popup-rate-btn:active { transform: scale(0.98); }
+.maplibregl-popup-content .popup-rate-btn:hover { background: var(--accent-hover); }
+.maplibregl-popup-content .popup-rate-btn:active { transform: scale(0.98); }
 
 /* ── bottom-sheet drag handle (hidden on desktop) ───────────────────── */
 .sheet-handle {
@@ -1525,10 +1558,10 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
      edge is ~55 px + safe-area, so the row starts at 68 px. The contribute /
      deploy pills and the locate button stack under the account button —
      the bottom of the screen is the sheet, not the map corner. */
-  .leaflet-top.leaflet-left {
+  .maplibregl-ctrl-top-left {
     top: calc(68px + env(safe-area-inset-top));
   }
-  .leaflet-left .leaflet-control { margin-left: 12px; }
+  .maplibregl-ctrl-top-left .maplibregl-ctrl { margin-left: 12px; }
   .account-btn {
     top: calc(68px + env(safe-area-inset-top));
     right: 12px;
@@ -1550,6 +1583,13 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
     top: calc(224px + env(safe-area-inset-top));
     bottom: auto;
     right: 12px;
+  }
+  /* the style picker stacks below the locate button (44 px touch target) */
+  .map-style-picker {
+    top: calc(276px + env(safe-area-inset-top));
+    bottom: auto;
+    right: 12px;
+    height: 44px;
   }
 
   /* review list scrolls inside the sheet */

@@ -1,52 +1,41 @@
-import L from "leaflet";
-import markerIcon2xUrl from "leaflet/dist/images/marker-icon-2x.png?url";
-import markerIconUrl from "leaflet/dist/images/marker-icon.png?url";
-import markerShadowUrl from "leaflet/dist/images/marker-shadow.png?url";
-import type {
-  DivIcon,
-  LeafletEvent,
-  LeafletEventHandlerFnMap,
-  LeafletMouseEvent,
-  Marker as LeafletMarker,
-} from "leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Circle,
-  CircleMarker,
-  MapContainer,
+import { addProtocol, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import { Protocol } from "pmtiles";
+import Map, {
   Marker,
+  NavigationControl,
   Popup,
-  TileLayer,
-  useMap,
-  useMapEvents,
-} from "react-leaflet";
-import "leaflet/dist/leaflet.css";
+  type MapRef,
+} from "react-map-gl/maplibre";
+import type { Feature, Polygon } from "geojson";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 import { formatRating, ratingColor } from "../api";
+import { useMapStyleUrl } from "../mapStyle";
 import { groupReviewsByPlace, placeKey, type ReviewPlace } from "../places";
+import MapStylePicker from "./MapStylePicker";
 import Stars from "./Stars";
 import type {
   Draft,
   FocusTarget,
+  MapBounds,
   PlaceSelection,
   Review,
   SearchMarker,
 } from "../types";
 
-// Vite inlines leaflet.css's marker-icon.png as a data URI, so Leaflet's
-// runtime path auto-detection (_detectIconPath) finds neither a
-// "marker-icon.png" suffix nor a leaflet.css <link> and falls back to the
-// relative "marker-icon.png" — which the SPA catch-all answers with
-// index.html, so default-icon markers (map click, draft pin) render as
-// broken images. Point the default icon at the bundled assets explicitly.
-L.Icon.Default.mergeOptions({
-  iconUrl: markerIconUrl,
-  iconRetinaUrl: markerIcon2xUrl,
-  shadowUrl: markerShadowUrl,
-});
+// Bundle the WebGL worker locally (Vite) instead of MapLibre's default
+// runtime URL — no third-party CDN request, no version mismatch.
+setWorkerUrl(workerUrl);
 
-// Default view: all of France, used until the device or network resolves a position.
-const DEFAULT_CENTER: [number, number] = [46.603354, 1.888334];
+// The Tuiles en Liberté styles source their vector tiles from a single
+// planet.pmtiles file via HTTP range requests (pmtiles:// source URLs).
+const pmtilesProtocol = new Protocol();
+addProtocol("pmtiles", pmtilesProtocol.tile);
+
+/** Default view: all of France, until the device or network resolves a position. */
+const DEFAULT_CENTER = { lat: 46.603354, lng: 1.888334 };
 const DEFAULT_ZOOM = 6;
 /** Zoom used once the user's position has been detected. */
 const LOCATED_ZOOM = 13;
@@ -56,8 +45,6 @@ const LOCATE_TIMEOUT_MS = 8000;
 const FOCUS_EPSILON = 0.001;
 /** Always zoom in to at least this level when focusing a target. */
 const FOCUS_MIN_ZOOM = 14;
-
-const iconCache = new Map<string, DivIcon>();
 
 /** The user's own position, once detected — displayed as a blue dot. */
 interface UserPosition {
@@ -76,8 +63,8 @@ interface UserPosition {
 async function detectStartPosition(): Promise<UserPosition | null> {
   const gps = await new Promise<UserPosition | null>((resolve) => {
     if (!("geolocation" in navigator)) {
-      // Typically a non-secure context (plain HTTP, not localhost) —
-      // browsers only expose the Geolocation API over HTTPS/localhost.
+      // Typically a non-secure context (plain HTTP, not localhost) — browsers
+      // only expose the Geolocation API over HTTPS/localhost.
       console.warn(
         "Geolocation API unavailable (insecure context?); falling back to IP geolocation.",
       );
@@ -123,53 +110,10 @@ async function detectStartPosition(): Promise<UserPosition | null> {
 }
 
 /**
- * Detect the user's position (device location preferred, network fallback)
- * and report it so the blue dot can be drawn. The map is panned there as
- * soon as the position is known — except on the initial automatic detection, which
- * leaves the map alone if the user already moved it. Bumping `trigger`
- * re-runs the detection (the locate button).
+ * Crosshair button that re-detects and centers on the user's position.
+ * Rendered as a sibling overlay of the map canvas (not inside it), so its
+ * clicks never reach the map — no propagation guard needed.
  */
-function InitialLocator({
-  trigger,
-  onLocate,
-}: {
-  trigger: number;
-  onLocate: (pos: UserPosition | null) => void;
-}) {
-  const map = useMap();
-
-  // Keep the latest callback in a ref so the effect below doesn't re-run
-  // (and restart the detection) when the callback identity changes.
-  const onLocateRef = useRef(onLocate);
-  useEffect(() => {
-    onLocateRef.current = onLocate;
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-    const auto = trigger === 0;
-    detectStartPosition().then((pos) => {
-      if (cancelled) return;
-      onLocateRef.current(pos);
-      if (!pos) return;
-      if (auto) {
-        // Skip if the user already moved (or focused) the map meanwhile.
-        const center = map.getCenter();
-        const stillDefault =
-          Math.abs(center.lat - DEFAULT_CENTER[0]) < FOCUS_EPSILON &&
-          Math.abs(center.lng - DEFAULT_CENTER[1]) < FOCUS_EPSILON;
-        if (!stillDefault) return;
-      }
-      map.setView([pos.lat, pos.lng], LOCATED_ZOOM);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [map, trigger]);
-  return null;
-}
-
-/** Crosshair button that re-detects and centers on the user's position. */
 function LocateButton({
   locating,
   onClick,
@@ -177,45 +121,13 @@ function LocateButton({
   locating: boolean;
   onClick: () => void;
 }) {
-  const ref = useRef<HTMLButtonElement | null>(null);
-  const onClickRef = useRef(onClick);
-  useEffect(() => {
-    onClickRef.current = onClick;
-  });
-
-  // The button lives inside the map container, so its click/drag events
-  // would bubble to Leaflet (starting a map drag, firing a map click, …).
-  // React's synthetic handlers run after the event has already bubbled past
-  // the map container, so handle them natively instead: stop propagation
-  // and invoke the callback ourselves.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const stop = (e: Event) => e.stopPropagation();
-    const click = (e: Event) => {
-      e.stopPropagation();
-      onClickRef.current();
-    };
-    const listeners: Array<[string, EventListener]> = [
-      ["mousedown", stop],
-      ["touchstart", stop],
-      ["dblclick", stop],
-      ["click", click],
-    ];
-    listeners.forEach(([type, handler]) => el.addEventListener(type, handler));
-    return () =>
-      listeners.forEach(([type, handler]) =>
-        el.removeEventListener(type, handler),
-      );
-  }, []);
-
   return (
     <button
-      ref={ref}
       type="button"
       className={locating ? "locate-btn locating" : "locate-btn"}
       title="Center on my position"
       aria-label="Center on my position"
+      onClick={onClick}
     >
       <svg
         viewBox="0 0 24 24"
@@ -236,125 +148,44 @@ function LocateButton({
 }
 
 /**
- * Teardrop marker colored by (possibly fractional) average rating — the
- * color comes from the nearest whole star, the label shows the average.
- * The inner `marker-pin` div carries the pop-in animation (Leaflet owns the
- * outer element's transform for positioning).
+ * Teardrop pin colored by (possibly fractional) average rating — the color
+ * comes from the nearest whole star, the label shows the average. The
+ * `marker-pin` div carries the pop-in animation; the MapLibre marker owns
+ * positioning.
  */
-function markerIcon(avgRating: number | null): DivIcon {
+function PlacePin({ avgRating }: { avgRating: number | null }) {
   // Unrated place (only federated posts without a rating): neutral pin, no label.
   const label = avgRating == null ? "" : formatRating(avgRating);
   const color = avgRating == null ? "#5b5bd6" : ratingColor(avgRating);
-  // Key by color AND label: the label keeps one decimal ("4.5") while the
-  // color uses the nearest whole star, so 4.49 and 4.51 share a label but
-  // get different colors.
-  const key = `${color}:${label}`;
-  let icon = iconCache.get(key);
-  if (!icon) {
-    icon = L.divIcon({
-      className: "custom-marker",
-      html:
-        `<div class="marker-pin" style="width:32px;height:32px;border-radius:50% 50% 50% 0;` +
-        `background:${color};color:white;display:flex;align-items:center;` +
-        `justify-content:center;font-weight:700;font-size:13px;` +
-        `box-shadow:0 2px 6px rgba(0,0,0,.3);transform:rotate(-45deg);` +
-        `border:2px solid white;">` +
-        `<span style="transform:rotate(45deg)">${label}</span></div>`,
-      iconSize: [32, 32],
-      iconAnchor: [16, 32],
-      popupAnchor: [0, -32],
-    });
-    iconCache.set(key, icon);
-  }
-  return icon;
-}
-
-interface MapControllerProps {
-  formOpen: boolean;
-  focus: FocusTarget | null;
-  onBoundsChange: (bounds: L.LatLngBounds) => void;
-  onMapClick: (lat: number, lng: number) => void;
-  onMapSelect: (lat: number, lng: number) => void;
-}
-
-/**
- * Wires Leaflet events to React: bounds reload on moveend, map click to
- * place a review pin (while the form is open) or to select the clicked
- * spot as a place (otherwise), and focus targets.
- */
-function MapController({
-  formOpen,
-  focus,
-  onBoundsChange,
-  onMapClick,
-  onMapSelect,
-}: MapControllerProps) {
-  const map = useMap();
-
-  // Keep the latest props in a ref so the (stable) Leaflet handlers never
-  // go stale.
-  const latest = useRef({ formOpen, onBoundsChange, onMapClick, onMapSelect });
-  useEffect(() => {
-    latest.current = { formOpen, onBoundsChange, onMapClick, onMapSelect };
-  });
-
-  const events = useMemo<LeafletEventHandlerFnMap>(
-    () => ({
-      moveend: () => latest.current.onBoundsChange(map.getBounds()),
-      click: (e: LeafletEvent) => {
-        const mouse = e as LeafletMouseEvent;
-        // Ignore clicks on markers/popups — they have their own handlers.
-        const target = mouse.originalEvent?.target as HTMLElement | undefined;
-        if (
-          target?.closest(".leaflet-marker-icon, .leaflet-popup, .locate-btn")
-        )
-          return;
-        const { formOpen, onMapClick, onMapSelect } = latest.current;
-        if (formOpen) {
-          onMapClick(mouse.latlng.lat, mouse.latlng.lng);
-        } else {
-          onMapSelect(mouse.latlng.lat, mouse.latlng.lng);
-        }
-      },
-    }),
-    [map],
+  return (
+    <div
+      className="marker-pin"
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: "50% 50% 50% 0",
+        background: color,
+        color: "white",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontWeight: 700,
+        fontSize: 13,
+        boxShadow: "0 2px 6px rgba(0,0,0,.3)",
+        transform: "rotate(-45deg)",
+        border: "2px solid white",
+      }}
+    >
+      <span style={{ transform: "rotate(45deg)" }}>{label}</span>
+    </div>
   );
-  useMapEvents(events);
-
-  // Initial load (the old app called loadReviews() once at startup).
-  useEffect(() => {
-    latest.current.onBoundsChange(map.getBounds());
-  }, [map]);
-
-  // Focus a point (review selected / place picked), padding so the point
-  // lands in the visible area even with the sidebar / a panel open.
-  useEffect(() => {
-    if (!focus) return;
-    const center = map.getCenter();
-    const dist =
-      Math.abs(center.lat - focus.lat) + Math.abs(center.lng - focus.lng);
-    // Only move the map if we're not already looking at this spot.
-    if (dist > FOCUS_EPSILON || map.getZoom() < FOCUS_MIN_ZOOM) {
-      const point = L.latLng(focus.lat, focus.lng);
-      map.fitBounds(L.latLngBounds([point, point]), {
-        maxZoom: focus.zoom,
-        paddingTopLeft: [focus.padLeft, focus.padTop],
-        paddingBottomRight: [focus.padRight, focus.padBottom],
-      });
-    }
-  }, [focus, map]);
-
-  return null;
 }
 
 /**
  * One marker per place, colored by the average rating of all its reviews.
- * Clicking the marker opens the place panel (left sidebar) — the popup
- * just shows the place's name and average. The position/icon/handlers
- * props are memoized: react-leaflet compares `position` by reference and
- * would otherwise call `setLatLng` on every render — which re-fires the
- * marker's `move` event and makes an open popup auto-pan the map back to
- * itself.
+ * Clicking the marker toggles its popup and opens the place panel (left
+ * sidebar). Popup content stays React JSX — place names come from
+ * federated (untrusted) content and must stay escaped.
  */
 function PlaceMarker({
   place,
@@ -364,116 +195,160 @@ function PlaceMarker({
   onRatePlace,
 }: {
   place: ReviewPlace;
-  /** Logged-in user's actor id, or null when logged out. */
+  /** Logged-in user's actor id, or null when logged out (popup edit button). */
   userId: number | null;
   /** True while the review form is open — hide the popup's rate button. */
   formOpen: boolean;
   onSelectPlace: (place: PlaceSelection) => void;
   onRatePlace: (place: PlaceSelection, existingReview?: Review) => void;
 }) {
-  const position = useMemo<[number, number]>(
-    () => [place.lat, place.lng],
-    [place.lat, place.lng],
-  );
-  const icon = markerIcon(place.avgRating);
+  const [popupOpen, setPopupOpen] = useState(false);
   /** The logged-in user's own review at this place, if they have one. */
   const myReview = userId
     ? place.reviews.find((r) => r.actor_id === userId)
     : undefined;
-  // Pass a review's coordinates (same place bucket as the group) so the
-  // place panel finds this place's reviews and no extra marker is drawn.
-  const handlers = useMemo<LeafletEventHandlerFnMap>(
-    () => ({
-      click: () =>
-        onSelectPlace({
-          lat: place.reviews[0].latitude,
-          lng: place.reviews[0].longitude,
-          name: place.name,
-          address: place.address,
-        }),
-    }),
-    [onSelectPlace, place],
-  );
-  // Memoized: react-leaflet calls popup.update() whenever the children
-  // identity changes while the popup is open, and Leaflet's update()
-  // auto-pans the map to keep the popup visible — which would drag the
-  // map back whenever an unrelated re-render happens.
-  const popup = useMemo(
-    () => (
-      <>
-        <strong>{place.name || "Unnamed place"}</strong>
-        <br />
-        {place.avgRating != null && (
-          <>
-            <Stars value={place.avgRating} size={13} />{" "}
-            <small>
-              {formatRating(place.avgRating)} avg · {place.reviews.length}{" "}
-              review{place.reviews.length !== 1 ? "s" : ""}
-            </small>
-          </>
-        )}
-        {place.avgRating == null && (
-          <small>
-            {place.reviews.length} review{place.reviews.length !== 1 ? "s" : ""}
-          </small>
-        )}
-        {!formOpen && (
-          <button
-            type="button"
-            className="popup-rate-btn"
-            onClick={() =>
-              onRatePlace(
-                {
-                  lat: place.lat,
-                  lng: place.lng,
-                  name: place.name,
-                  address: place.address,
-                },
-                myReview,
-              )
-            }
-          >
-            {myReview ? "✎ Edit your review" : "＋ Add your review"}
-          </button>
-        )}
-      </>
-    ),
-    [place, myReview, formOpen, onRatePlace],
-  );
   return (
-    <Marker position={position} icon={icon} eventHandlers={handlers}>
-      <Popup>{popup}</Popup>
-    </Marker>
+    <>
+      <Marker
+        longitude={place.lng}
+        latitude={place.lat}
+        anchor="bottom"
+        className="custom-marker"
+        onClick={() => {
+          setPopupOpen((open) => !open);
+          // Pass a review's coordinates (same place bucket as the group) so
+          // the place panel finds this place's reviews and no extra marker
+          // is drawn.
+          onSelectPlace({
+            lat: place.reviews[0].latitude,
+            lng: place.reviews[0].longitude,
+            name: place.name,
+            address: place.address,
+          });
+        }}
+      >
+        <PlacePin avgRating={place.avgRating} />
+      </Marker>
+      {popupOpen && (
+        <Popup
+          longitude={place.lng}
+          latitude={place.lat}
+          anchor="bottom"
+          offset={32}
+          maxWidth="300px"
+          focusAfterOpen={false}
+          onClose={() => setPopupOpen(false)}
+        >
+          <strong>{place.name || "Unnamed place"}</strong>
+          <br />
+          {place.avgRating != null && (
+            <>
+              <Stars value={place.avgRating} size={13} />{" "}
+              <small>
+                {formatRating(place.avgRating)} avg · {place.reviews.length}{" "}
+                review{place.reviews.length !== 1 ? "s" : ""}
+              </small>
+            </>
+          )}
+          {place.avgRating == null && (
+            <small>
+              {place.reviews.length} review{place.reviews.length !== 1 ? "s" : ""}
+            </small>
+          )}
+          {!formOpen && (
+            <button
+              type="button"
+              className="popup-rate-btn"
+              onClick={() =>
+                onRatePlace(
+                  {
+                    lat: place.lat,
+                    lng: place.lng,
+                    name: place.name,
+                    address: place.address,
+                  },
+                  myReview,
+                )
+              }
+            >
+              {myReview ? "✎ Edit your review" : "＋ Add your review"}
+            </button>
+          )}
+        </Popup>
+      )}
+    </>
   );
 }
 
-/** A place picked in the global map search — marker with an open popup. */
+/** A place picked in the global map search — default pin with an open popup. */
 function SearchMarkerView({ marker }: { marker: SearchMarker }) {
-  const ref = useRef<LeafletMarker | null>(null);
-  const position = useMemo<[number, number]>(
-    () => [marker.lat, marker.lng],
-    [marker.lat, marker.lng],
-  );
-  useEffect(() => {
-    ref.current?.openPopup();
-  }, [marker]);
-  // Memoized children — see PlaceMarker for why.
-  const popup = useMemo(
-    () => (
-      <>
-        <strong>{marker.name}</strong>
-        <br />
-        {marker.address}
-      </>
-    ),
-    [marker.name, marker.address],
-  );
+  const [popupOpen, setPopupOpen] = useState(true);
   return (
-    <Marker ref={ref} position={position}>
-      <Popup>{popup}</Popup>
-    </Marker>
+    <>
+      <Marker
+        longitude={marker.lng}
+        latitude={marker.lat}
+        anchor="bottom"
+        onClick={() => setPopupOpen(true)}
+      />
+      {popupOpen && (
+        <Popup
+          longitude={marker.lng}
+          latitude={marker.lat}
+          anchor="bottom"
+          offset={40}
+          maxWidth="300px"
+          focusAfterOpen={false}
+          onClose={() => setPopupOpen(false)}
+        >
+          <strong>{marker.name}</strong>
+          <br />
+          {marker.address}
+        </Popup>
+      )}
+    </>
   );
 }
+
+/**
+ * GeoJSON polygon approximating a circle of `radiusM` meters around a point
+ * (haversine destination formula) — the GPS accuracy halo, drawn on the
+ * canvas under the DOM markers and correct at every zoom level.
+ */
+function accuracyPolygon(
+  lat: number,
+  lng: number,
+  radiusM: number,
+): Feature<Polygon> {
+  const ring: [number, number][] = [];
+  const segments = 64;
+  const angular = radiusM / 6371000;
+  const lat1 = (lat * Math.PI) / 180;
+  const lng1 = (lng * Math.PI) / 180;
+  for (let i = 0; i <= segments; i++) {
+    const bearing = ((i * 360) / segments) * (Math.PI / 180);
+    const lat2 = Math.asin(
+      Math.sin(lat1) * Math.cos(angular) +
+        Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing),
+    );
+    const lng2 =
+      lng1 +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
+        Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2),
+      );
+    ring.push([(lng2 * 180) / Math.PI, (lat2 * 180) / Math.PI]);
+  }
+  return {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "Polygon", coordinates: [ring] },
+  };
+}
+
+const HALO_SOURCE = "user-accuracy";
+const HALO_FILL_LAYER = "user-accuracy-fill";
+const HALO_LINE_LAYER = "user-accuracy-line";
 
 interface MapViewProps {
   reviews: Review[];
@@ -483,7 +358,7 @@ interface MapViewProps {
   userId: number | null;
   formOpen: boolean;
   focus: FocusTarget | null;
-  onBoundsChange: (bounds: L.LatLngBounds) => void;
+  onBoundsChange: (bounds: MapBounds) => void;
   onMapClick: (lat: number, lng: number) => void;
   onMapSelect: (lat: number, lng: number) => void;
   onDraftMove: (lat: number, lng: number) => void;
@@ -491,7 +366,11 @@ interface MapViewProps {
   onRatePlace: (place: PlaceSelection, existingReview?: Review) => void;
 }
 
-/** The Leaflet map: OSM tiles, one avg-colored marker per place, placement marker. */
+/**
+ * The MapLibre map: Tuiles en Liberté vector basemap (chosen with the style
+ * picker — "auto" follows the app theme), one avg-colored marker per place,
+ * placement marker.
+ */
 export default function MapView({
   reviews,
   draft,
@@ -506,6 +385,10 @@ export default function MapView({
   onSelectPlace,
   onRatePlace,
 }: MapViewProps) {
+  const mapStyle = useMapStyleUrl();
+  const mapRef = useRef<MapRef | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
   // One marker per place, colored by the place's average rating.
   const places = useMemo(() => groupReviewsByPlace(reviews), [reviews]);
 
@@ -514,59 +397,226 @@ export default function MapView({
   // Re-run detection when the locate button is pressed; `locating` spins it.
   const [locateTrigger, setLocateTrigger] = useState(0);
   const [locating, setLocating] = useState(false);
-  const handleLocate = (pos: UserPosition | null) => {
-    if (pos) setUserPosition(pos);
-    setLocating(false);
+
+  // Keep the latest callbacks in a ref so the stable map handlers never go stale.
+  const latest = useRef({ formOpen, onBoundsChange, onMapClick, onMapSelect });
+  useEffect(() => {
+    latest.current = { formOpen, onBoundsChange, onMapClick, onMapSelect };
+  });
+
+  /** Report the visible bounds (initial load + every completed camera move). */
+  const reportBounds = () => {
+    const map = mapRef.current?.getMap();
+    if (map) latest.current.onBoundsChange(map.getBounds());
   };
+
+  // Focus a point (review selected / place picked), padding so the point
+  // lands in the visible area even with the sidebar / a panel open.
+  useEffect(() => {
+    if (!loaded || !focus) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+    const center = map.getCenter();
+    const dist =
+      Math.abs(center.lat - focus.lat) + Math.abs(center.lng - focus.lng);
+    // Only move the map if we're not already looking at this spot.
+    if (dist > FOCUS_EPSILON || map.getZoom() < FOCUS_MIN_ZOOM) {
+      map.easeTo({
+        center: [focus.lng, focus.lat],
+        zoom: focus.zoom,
+        duration: 300,
+        padding: {
+          top: focus.padTop,
+          bottom: focus.padBottom,
+          left: focus.padLeft,
+          right: focus.padRight,
+        },
+      });
+    }
+  }, [focus, loaded]);
+
+  // Detect the user's position (device preferred, network fallback) and pan
+  // there as soon as it is known — except on the initial automatic detection,
+  // which leaves the map alone if the user already moved it. Bumping
+  // `locateTrigger` re-runs the detection (the locate button).
+  useEffect(() => {
+    if (!loaded) return;
+    let cancelled = false;
+    const auto = locateTrigger === 0;
+    detectStartPosition().then((pos) => {
+      if (cancelled) return;
+      if (pos) setUserPosition(pos);
+      setLocating(false);
+      if (!pos) return;
+      const map = mapRef.current?.getMap();
+      if (!map) return;
+      if (auto) {
+        // Skip if the user already moved (or focused) the map meanwhile.
+        const center = map.getCenter();
+        const stillDefault =
+          Math.abs(center.lat - DEFAULT_CENTER.lat) < FOCUS_EPSILON &&
+          Math.abs(center.lng - DEFAULT_CENTER.lng) < FOCUS_EPSILON;
+        if (!stillDefault) return;
+      }
+      map.easeTo({
+        center: [pos.lng, pos.lat],
+        zoom: LOCATED_ZOOM,
+        duration: 500,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded, locateTrigger]);
+
+  // GPS accuracy halo: a GeoJSON circle on the canvas (the dot itself is a
+  // DOM marker below). Style switches (theme toggle) wipe sources and
+  // layers, so re-add on every style.load.
+  useEffect(() => {
+    if (!loaded) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+    const update = () => {
+      if (!map.isStyleLoaded()) return;
+      const source = map.getSource(HALO_SOURCE) as GeoJSONSource | undefined;
+      if (!userPosition || userPosition.accuracy == null) {
+        if (source) {
+          if (map.getLayer(HALO_FILL_LAYER)) map.removeLayer(HALO_FILL_LAYER);
+          if (map.getLayer(HALO_LINE_LAYER)) map.removeLayer(HALO_LINE_LAYER);
+          map.removeSource(HALO_SOURCE);
+        }
+        return;
+      }
+      const data = accuracyPolygon(
+        userPosition.lat,
+        userPosition.lng,
+        userPosition.accuracy,
+      );
+      if (source) {
+        source.setData(data);
+        return;
+      }
+      map.addSource(HALO_SOURCE, { type: "geojson", data });
+      map.addLayer({
+        id: HALO_FILL_LAYER,
+        type: "fill",
+        source: HALO_SOURCE,
+        paint: { "fill-color": "#4285f4", "fill-opacity": 0.1 },
+      });
+      map.addLayer({
+        id: HALO_LINE_LAYER,
+        type: "line",
+        source: HALO_SOURCE,
+        paint: { "line-color": "#4285f4", "line-width": 1, "line-opacity": 0.3 },
+      });
+    };
+    update();
+    map.on("style.load", update);
+    return () => {
+      map.off("style.load", update);
+    };
+  }, [loaded, userPosition, mapStyle]);
 
   // The selected place's own marker is enough when it coincides with a
   // reviewed place — don't draw a second marker on top.
   const showSearchMarker =
     searchMarker != null &&
     !places.some(
-      (p) => p.key === placeKey(searchMarker.lat, searchMarker.lng, searchMarker.name),
+      (p) =>
+        p.key === placeKey(searchMarker.lat, searchMarker.lng, searchMarker.name),
     );
 
   // Memoized so the draggable marker isn't snapped back mid-drag.
-  const draftPos = useMemo<[number, number] | null>(
+  const draftPos = useMemo<{ lat: number; lng: number } | null>(
     () =>
-      draft?.lat != null && draft?.lng != null ? [draft.lat, draft.lng] : null,
+      draft?.lat != null && draft?.lng != null
+        ? { lat: draft.lat, lng: draft.lng }
+        : null,
     [draft?.lat, draft?.lng],
-  );
-  const draftHandlers = useMemo<LeafletEventHandlerFnMap>(
-    () => ({
-      dragend: (e: LeafletEvent) => {
-        const ll = (e.target as LeafletMarker).getLatLng();
-        onDraftMove(ll.lat, ll.lng);
-      },
-    }),
-    [onDraftMove],
   );
 
   return (
-    <MapContainer
-      className="map"
-      center={DEFAULT_CENTER}
-      zoom={DEFAULT_ZOOM}
-      zoomControl
-    >
-      {/* Tiles go through the backend's /api/tiles proxy (LRU-cached, fetched
-          with a policy-compliant User-Agent) instead of tile.openstreetmap.org
-          directly — OSM's tile usage policy blocks generic client IPs. The
-          same-origin URL also works through the Vite dev-server proxy. */}
-      <TileLayer
-        url="/api/tiles/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    <div className="map">
+      <Map
+        ref={mapRef}
+        initialViewState={{
+          longitude: DEFAULT_CENTER.lng,
+          latitude: DEFAULT_CENTER.lat,
+          zoom: DEFAULT_ZOOM,
+        }}
+        mapStyle={mapStyle}
+        // Full style reload on every switch (picker / theme toggle): diffed
+        // setStyle transitions rendered these pmtiles-backed styles
+        // incompletely. A full reload is reliable and preserves the camera.
+        styleDiffing={false}
         maxZoom={19}
-      />
-      <MapController
-        formOpen={formOpen}
-        focus={focus}
-        onBoundsChange={onBoundsChange}
-        onMapClick={onMapClick}
-        onMapSelect={onMapSelect}
-      />
-      <InitialLocator trigger={locateTrigger} onLocate={handleLocate} />
+        style={{ width: "100%", height: "100%" }}
+        attributionControl={{
+          // Style credits are static: the picker can select any style, and
+          // attribution control options only apply at map construction.
+          customAttribution:
+            '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://tuiles.enliberte.fr/">Tuiles en Liberté</a> · Styles: CARTO · MapTiler · OpenMapTiles · OSM Liberty',
+        }}
+        onLoad={() => {
+          setLoaded(true);
+          reportBounds();
+        }}
+        onMoveEnd={reportBounds}
+        onClick={(e) => {
+          // Marker, popup and control clicks live in DOM overlays above the
+          // canvas and never reach this handler — no target filtering needed.
+          const { formOpen, onMapClick, onMapSelect } = latest.current;
+          if (formOpen) onMapClick(e.lngLat.lat, e.lngLat.lng);
+          else onMapSelect(e.lngLat.lat, e.lngLat.lng);
+        }}
+      >
+        <NavigationControl position="top-left" showCompass={false} />
+
+        {places.map((p) => (
+          <PlaceMarker
+            key={p.key}
+            place={p}
+            userId={userId}
+            formOpen={formOpen}
+            onSelectPlace={onSelectPlace}
+            onRatePlace={onRatePlace}
+          />
+        ))}
+
+        {/* Placement pin only for a free draft — a place-bound draft is
+            locked and already marked by the place / search marker. Default
+            MapLibre pin, visually distinct from the place teardrops. */}
+        {draftPos && !draft?.locked && (
+          <Marker
+            longitude={draftPos.lng}
+            latitude={draftPos.lat}
+            anchor="bottom"
+            draggable
+            onDragEnd={(e) => onDraftMove(e.lngLat.lat, e.lngLat.lng)}
+          />
+        )}
+
+        {showSearchMarker && searchMarker && (
+          <SearchMarkerView
+            key={`${searchMarker.lat},${searchMarker.lng}`}
+            marker={searchMarker}
+          />
+        )}
+
+        {/* The user's own position: blue dot; pointer-events none so clicks
+            fall through to the map. The accuracy halo is on the canvas. */}
+        {userPosition && (
+          <Marker
+            longitude={userPosition.lng}
+            latitude={userPosition.lat}
+            anchor="center"
+            style={{ pointerEvents: "none" }}
+          >
+            <div className="user-dot" />
+          </Marker>
+        )}
+      </Map>
+
       <LocateButton
         locating={locating}
         onClick={() => {
@@ -574,62 +624,7 @@ export default function MapView({
           setLocateTrigger((n) => n + 1);
         }}
       />
-
-      {userPosition && (
-        <>
-          {/* GPS positions come with an accuracy radius; draw it as a halo.
-              interactive={false} keeps clicks falling through to the map. */}
-          {userPosition.accuracy != null && (
-            <Circle
-              center={[userPosition.lat, userPosition.lng]}
-              radius={userPosition.accuracy}
-              interactive={false}
-              pathOptions={{
-                color: "#4285f4",
-                weight: 1,
-                opacity: 0.3,
-                fillColor: "#4285f4",
-                fillOpacity: 0.1,
-              }}
-            />
-          )}
-          <CircleMarker
-            center={[userPosition.lat, userPosition.lng]}
-            radius={7}
-            interactive={false}
-            pathOptions={{
-              color: "#ffffff",
-              weight: 2.5,
-              fillColor: "#4285f4",
-              fillOpacity: 1,
-            }}
-          />
-        </>
-      )}
-
-      {places.map((p) => (
-        <PlaceMarker
-          key={p.key}
-          place={p}
-          userId={userId}
-          formOpen={formOpen}
-          onSelectPlace={onSelectPlace}
-          onRatePlace={onRatePlace}
-        />
-      ))}
-
-      {/* Placement pin only for a free draft — a place-bound draft is
-          locked and already marked by the place / search marker. */}
-      {draftPos && !draft?.locked && (
-        <Marker position={draftPos} draggable eventHandlers={draftHandlers} />
-      )}
-
-      {showSearchMarker && searchMarker && (
-        <SearchMarkerView
-          key={`${searchMarker.lat},${searchMarker.lng}`}
-          marker={searchMarker}
-        />
-      )}
-    </MapContainer>
+      <MapStylePicker />
+    </div>
   );
 }

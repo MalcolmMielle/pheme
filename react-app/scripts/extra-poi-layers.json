@@ -1,0 +1,106 @@
+[
+  {
+    "id": "bicycle_parking_name",
+    "type": "symbol",
+    "source": "openmaptiles",
+    "source-layer": "poi",
+    "minzoom": 15,
+    "filter": ["all", ["==", ["get", "class"], "bicycle_parking"], ["has", "name"]],
+    "layout": {
+      "text-field": "{name}",
+      "text-font": ["Roboto Condensed Italic"],
+      "text-size": 11,
+      "text-anchor": "top",
+      "text-offset": [0, 0.5],
+      "text-max-width": 9
+    },
+    "paint": {
+      "text-color": "#00695c",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1,
+      "text-halo-blur": 0.5
+    },
+    "paintDark": {
+      "text-color": "#80cbc4",
+      "text-halo-color": "#121212"
+    }
+  },
+  {
+    "id": "bicycle_parking_generic",
+    "type": "symbol",
+    "source": "openmaptiles",
+    "source-layer": "poi",
+    "minzoom": 16,
+    "filter": ["all", ["==", ["get", "class"], "bicycle_parking"], ["!", ["has", "name"]]],
+    "layout": {
+      "text-field": "Bike parking",
+      "text-font": ["Roboto Condensed Italic"],
+      "text-size": 11,
+      "text-anchor": "top",
+      "text-offset": [0, 0.5],
+      "text-max-width": 9
+    },
+    "paint": {
+      "text-color": "#00695c",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1,
+      "text-halo-blur": 0.5
+    },
+    "paintDark": {
+      "text-color": "#80cbc4",
+      "text-halo-color": "#121212"
+    }
+  },
+  {
+    "id": "bicycle_rental",
+    "type": "symbol",
+    "source": "openmaptiles",
+    "source-layer": "poi",
+    "minzoom": 15,
+    "filter": ["==", ["get", "class"], "bicycle_rental"],
+    "layout": {
+      "text-field": ["coalesce", ["get", "name"], "Bike rental"],
+      "text-font": ["Roboto Condensed Italic"],
+      "text-size": 11,
+      "text-anchor": "top",
+      "text-offset": [0, 0.5],
+      "text-max-width": 9
+    },
+    "paint": {
+      "text-color": "#00695c",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1,
+      "text-halo-blur": 0.5
+    },
+    "paintDark": {
+      "text-color": "#80cbc4",
+      "text-halo-color": "#121212"
+    }
+  },
+  {
+    "id": "drinking_water",
+    "type": "symbol",
+    "source": "openmaptiles",
+    "source-layer": "poi",
+    "minzoom": 16,
+    "filter": ["==", ["get", "class"], "drinking_water"],
+    "layout": {
+      "text-field": ["coalesce", ["get", "name"], "Drinking water"],
+      "text-font": ["Roboto Condensed Italic"],
+      "text-size": 11,
+      "text-anchor": "top",
+      "text-offset": [0, 0.5],
+      "text-max-width": 9
+    },
+    "paint": {
+      "text-color": "#0277bd",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1,
+      "text-halo-blur": 0.5
+    },
+    "paintDark": {
+      "text-color": "#81d4fa",
+      "text-halo-color": "#121212"
+    }
+  }
+]

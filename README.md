@@ -65,6 +65,8 @@ Click the **＋** button to write your own review.
 - [Configuration](docs/configuration.md) — every environment variable,
   registration modes, moderation
 - [API reference](docs/api.md) — ActivityPub and JSON API endpoints
+- [Map styles](docs/map-styles.md) — customizing when basemap features and
+  POI labels appear (zoom ranges, filters), and the style pipeline
 
 ## Contribute & deploy
 

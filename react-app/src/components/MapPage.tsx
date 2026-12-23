@@ -1,4 +1,3 @@
-import type { LatLngBounds } from "leaflet";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
@@ -30,6 +29,7 @@ import ThemeToggle from "./ThemeToggle";
 import type {
   Draft,
   FocusTarget,
+  MapBounds,
   Me,
   NominatimResult,
   PlaceSelection,
@@ -136,7 +136,7 @@ export default function MapPage({
     onHandleClick: onSheetHandleClick,
   } = useBottomSheet();
 
-  const lastBounds = useRef<LatLngBounds | null>(null);
+  const lastBounds = useRef<MapBounds | null>(null);
   /** Aborts the in-flight review load when the bounds change again. */
   const reviewsAbort = useRef<AbortController | null>(null);
 
@@ -185,7 +185,7 @@ export default function MapPage({
   }, [filterText]);
 
   const loadReviews = useCallback(
-    async (bounds: LatLngBounds) => {
+    async (bounds: MapBounds) => {
       lastBounds.current = bounds;
       // Cancel any in-flight load — only the response for the latest
       // bounds/scope/filter may update the map.
