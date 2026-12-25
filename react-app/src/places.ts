@@ -112,35 +112,6 @@ export function reviewsAtPlace(
   return reviews.filter((r) => placeKey(r.latitude, r.longitude, r.place_name) === key);
 }
 
-/**
- * The review nearest to a point, within ``maxMeters`` (approximate flat-earth
- * meters-per-degree conversion) — or undefined when none is close. Used to
- * route map clicks near a review's marker to that review's place instead of
- * snapping to a fresh POI (a marker is much wider than one ~11 m bucket).
- */
-export function nearestReview(
-  reviews: Review[],
-  lat: number,
-  lng: number,
-  maxMeters = 30,
-): Review | undefined {
-  const mPerDegLat = 111320;
-  const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
-  let best: Review | undefined;
-  let bestD = maxMeters;
-  for (const r of reviews) {
-    const d = Math.hypot(
-      (r.latitude - lat) * mPerDegLat,
-      (r.longitude - lng) * mPerDegLng,
-    );
-    if (d <= bestD) {
-      best = r;
-      bestD = d;
-    }
-  }
-  return best;
-}
-
 /** Running totals while grouping reviews into a place. */
 interface PlaceGroup {
   reviews: Review[];

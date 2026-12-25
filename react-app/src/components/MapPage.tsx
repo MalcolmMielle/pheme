@@ -16,7 +16,6 @@ import {
   addressDetailsFromTags,
   addressFromTags,
   humanizeTag,
-  nearestReview,
   reviewsAtPlace,
 } from "../places";
 import MapView from "./MapView";
@@ -487,33 +486,18 @@ export default function MapPage({
    * open the place panel, like a search pick. The panel opens immediately
    * with the coordinates — the real name/address are filled in when the
    * reverse geocode resolves. The spot is already in view, so the map
-   * doesn't need to move.
+   * doesn't need to move. Clicks on a place marker are filtered out in
+   * MapView before they reach this handler (the marker's own DOM onClick
+   * opens that place), so a canvas click always selects the exact spot
+   * clicked — even next to a reviewed place.
    */
-  const onMapSelect = useCallback(
-    (lat: number, lng: number) => {
-      // A click near an existing review opens that review's place (with its
-      // reviews) instead of snapping to a fresh POI — otherwise a click at a
-      // review's marker can open a nearby POI panel with an empty list (e.g.
-      // a city-level federated post next to a street address). A marker is
-      // much wider than one ~11 m bucket, so match by distance, not bucket.
-      const hit = nearestReview(reviews, lat, lng, 30);
-      if (hit) {
-        selectPlace({
-          lat: hit.latitude,
-          lng: hit.longitude,
-          name: hit.place_name,
-          address: hit.place_address,
-        });
-        return;
-      }
-      const coords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-      setSelectedPlace({ lat, lng, name: coords, address: coords });
-      setPoiCandidates([]);
-      setPoiBaseAddress("");
-      setPendingGeocode({ lat, lng, target: "place" });
-    },
-    [reviews, selectPlace],
-  );
+  const onMapSelect = useCallback((lat: number, lng: number) => {
+    const coords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    setSelectedPlace({ lat, lng, name: coords, address: coords });
+    setPoiCandidates([]);
+    setPoiBaseAddress("");
+    setPendingGeocode({ lat, lng, target: "place" });
+  }, []);
 
   /** Submit the review form (create, or update when editing). Returns success
    *  or an error message. */

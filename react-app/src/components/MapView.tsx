@@ -628,8 +628,16 @@ export default function MapView({
         }}
         onMoveEnd={reportBounds}
         onClick={(e) => {
-          // Marker, popup and control clicks live in DOM overlays above the
-          // canvas and never reach this handler — no target filtering needed.
+          // Marker clicks DO reach this handler: MapLibre appends marker
+          // elements to the canvas container, which is where it listens for
+          // map clicks, and nothing stops propagation. The marker's own
+          // onClick fires first (the bubble phase reaches the marker element
+          // before the canvas container) and owns the selection — ignore
+          // marker-originated clicks here so this handler cannot override
+          // them. Popup and control clicks live outside the canvas container
+          // and never reach this handler.
+          const target = e.originalEvent.target;
+          if (target instanceof Element && target.closest(".maplibregl-marker")) return;
           const { formOpen, onMapClick, onMapSelect } = latest.current;
           if (formOpen) onMapClick(e.lngLat.lat, e.lngLat.lng);
           else onMapSelect(e.lngLat.lat, e.lngLat.lng);
