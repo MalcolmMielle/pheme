@@ -25,11 +25,35 @@ Three things decide whether a feature is visible at a given moment:
 | `react-app/scripts/add-liberty-poi.sh` | Regenerates `public/styles/` from upstream + the two inputs above. |
 | `react-app/src/mapStyle.ts` | Style list, picker labels, and the per-theme defaults (`AUTO_LIGHT` / `AUTO_DARK`). Not per-feature timing. |
 | Bright, Basic, OSM Liberty | Loaded remotely from upstream; to customize them, vendor them first (see below). |
-| `app/places/poi_types.py` + `react-app/src/poiFilter.ts` | **Runtime POI type filtering** — which place types are drawn at all (the catalog + each user's visible subset). Composed with the layer filters below at runtime via `map.setFilter` on every `poi` source-layer; no regeneration needed. See [POI types](poi-types.md). |
+| `app/places/poi_types.py` + `react-app/src/poiStyle.ts` | **POI type filtering** — which place types are drawn at all (the catalog + each user's visible subset). Pre-composed into the style object before load; no regeneration needed. See [POI types](poi-types.md). |
 
 The vendored styles are Positron, Fiord Color, Toner, Dark Matter and
 MapTiler 3D (the "+ POI" entries in the picker). Basic keeps its own single
 POI layer and is not modified.
+
+The vendored styles are referenced as `/styles/<id>.json`, so the server
+must serve that path from `react-app/dist/styles/` (the Vite dev server does
+this automatically from `public/`; the FastAPI backend mounts `dist/styles`
+at `/styles` — see `app/main.py`). If a deployment serves the SPA but not
+`/styles/*`, those styles fail to load and the map is left without a style.
+
+### Broken sprite reference upstream (worked around in the app)
+
+The remotely-loaded OSM Liberty style references a fill-pattern image,
+`pedestrian_polygon` (its `road_area_pattern` layer fills pedestrian,
+platform and bridge polygons with it), that the upstream sprite
+(`tuiles.enliberte.fr/sprites/liberty`) does not contain. With the image
+missing, MapLibre draws the layer with **stale pattern uniforms** left over
+from earlier draws, applied to the current tile's sprite atlas — the
+polygons get tiled with whatever icon sits at those atlas pixels, which
+changes with the visible POI subset (a screen-filling grid of POI icons).
+`react-app/src/missingStyleImages.ts` supplies the image through MapLibre's
+missing-style-image resolver (registered in `MapView` when the map instance
+is created; it persists across style switches). The artwork is cropped from
+the original OSM Liberty sprite (`public/sprites/pedestrian_polygon[@2x].png`,
+maputnik/osm-liberty, design CC-BY 3.0 — OSM Liberty is credited in the map
+attribution). If upstream ever fixes their sprite, the resolver never fires
+and the workaround can be deleted.
 
 Note the two filtering levels compose: the runtime POI type filter (above)
 restricts *which types* are drawn, while the layer rules below control *when*

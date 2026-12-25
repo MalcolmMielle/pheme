@@ -128,10 +128,15 @@ app.include_router(follow_router)
 
 _DIST_DIR = os.path.join(_REPO_ROOT, "react-app", "dist")
 _ASSETS_DIR = os.path.join(_DIST_DIR, "assets")
+_STYLES_DIR = os.path.join(_DIST_DIR, "styles")
 _INDEX_HTML = os.path.join(_DIST_DIR, "index.html")
 
 if os.path.isdir(_ASSETS_DIR):
     app.mount("/assets", StaticFiles(directory=_ASSETS_DIR), name="react-assets")
+# Vendored basemap styles (public/styles/ -> dist/styles/) must be served
+# too — the SPA catch-all would otherwise answer them with index.html.
+if os.path.isdir(_STYLES_DIR):
+    app.mount("/styles", StaticFiles(directory=_STYLES_DIR), name="react-styles")
 
 
 @app.get("/{full_path:path}", response_class=FileResponse)

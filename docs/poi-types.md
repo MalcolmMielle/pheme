@@ -64,20 +64,28 @@ node react-app/scripts/poi-classes.mjs   # lists class/subclass pairs for Paris 
 
 ## Runtime display filtering
 
-No style files are regenerated when the catalog or a user's subset changes:
+No style files are regenerated when the catalog or a user's subset changes —
+the filter is composed into the style **before** MapLibre loads it:
 
 1. `react-app/src/poiTypes.ts` fetches the catalog and holds the user's
    enabled id set (account or localStorage).
-2. `react-app/src/components/MapView.tsx` composes, for **every layer whose
-   `source-layer` is `poi`**, a filter of
-   `["all", <original layer filter>, <enabled-types condition>]` and applies
-   it with `map.setFilter`. The style's own constraints (rank, zoom,
-   geometry) keep applying; the enabled-types condition is built from the
-   catalog `match` pairs (`react-app/src/poiFilter.ts`).
-3. Original filters are captured fresh on every `style.load` (style switches
-   re-apply automatically). Remote styles use legacy filter syntax
-   (`["==", "$type", "Point"]`, `["in", "class", "bus", ...]`), which
-   `normalizeFilter` converts to expressions before composing.
+2. `react-app/src/poiStyle.ts` fetches the style JSON (cached per URL),
+   deep-clones it, and for **every layer whose `source-layer` is `poi`**
+   replaces its filter with
+   `["all", <original layer filter>, <enabled-types condition>]` — the
+   style's own constraints (rank, zoom, geometry) keep applying. The
+   enabled-types condition is built from the catalog `match` pairs
+   (`react-app/src/poiFilter.ts`, which also normalizes the legacy filter
+   syntax of the remote styles: `["==", "$type", "Point"]`,
+   `["in", "class", "bus", ...]`).
+3. `react-app/src/components/MapView.tsx` passes the resulting style object
+   to the map. Subset changes rebuild it (debounced 300 ms; MapLibre
+   preserves the camera and tiles come from cache).
+
+Note: filters are deliberately **not** applied with `map.setFilter()` at
+runtime — mutating symbol layers of an already-loaded style corrupts symbol
+placement on overzoomed vector tiles (the tiles' maxzoom is 14, so any
+deeper zoom is overzoomed): icons render giant, faded and misplaced.
 
 The picker UI is `react-app/src/components/PoiTypePicker.tsx` (button left of
 the basemap style picker; stacked below it on mobile).

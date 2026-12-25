@@ -9,6 +9,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import type { StyleSpecification } from "maplibre-gl";
 
 import { useTheme } from "./theme";
 
@@ -93,4 +94,24 @@ export function useMapStyleUrl(): string {
   const theme = useTheme();
   const resolved = id === "auto" ? (theme === "dark" ? AUTO_DARK : AUTO_LIGHT) : id;
   return MAP_STYLES.find((s) => s.id === resolved)?.url ?? MAP_STYLES[0].url;
+}
+
+/** Style JSONs fetched for pre-composing POI filters (see poiStyle.ts) —
+ *  cached per URL; failures are evicted so the next call retries. */
+const styleJsonCache = new Map<string, Promise<StyleSpecification>>();
+
+export function fetchStyleJson(url: string): Promise<StyleSpecification> {
+  const cached = styleJsonCache.get(url);
+  if (cached) return cached;
+  const p = fetch(url)
+    .then((resp) => {
+      if (!resp.ok) throw new Error(`GET ${url} failed: ${resp.status}`);
+      return resp.json() as Promise<StyleSpecification>;
+    })
+    .catch((err) => {
+      styleJsonCache.delete(url);
+      throw err;
+    });
+  styleJsonCache.set(url, p);
+  return p;
 }

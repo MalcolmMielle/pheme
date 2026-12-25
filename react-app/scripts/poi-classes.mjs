@@ -30,6 +30,7 @@ function tileXY(lon, lat, z) {
 const CITIES = [
   ["Paris", 2.35, 48.857],
   ["Lyon", 4.835, 45.76],
+  ["Morges", 6.4965, 46.5167],
 ];
 
 const allPairs = new Map();

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addProtocol,
   setWorkerUrl,
-  type FilterSpecification,
   type GeoJSONSource,
+  type StyleSpecification,
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { Protocol } from "pmtiles";
@@ -17,8 +17,9 @@ import type { Feature, Polygon } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import { formatRating, ratingColor } from "../api";
+import { registerMissingStyleImageResolver } from "../missingStyleImages";
 import { useMapStyleUrl } from "../mapStyle";
-import { composePoiFilter } from "../poiFilter";
+import { buildPoiFilteredStyle } from "../poiStyle";
 import { usePoiTypesCatalog, useVisiblePoiTypes } from "../poiTypes";
 import { groupReviewsByPlace, placeKey, type ReviewPlace } from "../places";
 import MapStylePicker from "./MapStylePicker";
@@ -398,6 +399,15 @@ export default function MapView({
 }: MapViewProps) {
   const mapStyle = useMapStyleUrl();
   const mapRef = useRef<MapRef | null>(null);
+  // Callback ref (not a plain ref object) so the missing-style-image
+  // resolver is registered the moment the map instance exists — before the
+  // first tiles are parsed (see missingStyleImages.ts). Stable identity so
+  // React does not detach/reattach it on every render.
+  const setMapRef = useCallback((instance: MapRef | null) => {
+    mapRef.current = instance;
+    const map = instance?.getMap();
+    if (map) registerMissingStyleImageResolver(map);
+  }, []);
   const [loaded, setLoaded] = useState(false);
   /** Logged-in user's actor id, or null when logged out (popup edit button). */
   const userId = me?.id ?? null;
@@ -542,45 +552,35 @@ export default function MapView({
     return catalog.filter((t) => enabled.has(t.id)).flatMap((t) => t.match);
   }, [catalog, enabled]);
 
-  // Original per-layer filters, captured fresh on every style load so
-  // repeated applications always compose from the pristine filter. A plain
-  // record, not a Map — the react-map-gl `Map` import shadows the global.
-  const poiOrigFilters = useRef<Record<string, unknown>>({});
+  // The filter is pre-composed into the style object BEFORE MapLibre loads
+  // it (see poiStyle.ts) instead of setFilter at runtime — runtime filter
+  // changes re-parse tiles, and until the missing pedestrian_polygon
+  // pattern image was supplied (see missingStyleImages.ts) every re-parse
+  // reshuffled the stale-uniform garbage of the broken road_area_pattern
+  // layer (the tiled-POI-icon grid bug). Subset changes rebuild the style
+  // — camera preserved, tiles from cache — debounced so toggle bursts
+  // don't thrash.
+  const [filteredStyle, setFilteredStyle] = useState<string | StyleSpecification>(mapStyle);
   useEffect(() => {
-    if (!loaded || poiMatches === null) return;
-    const map = mapRef.current?.getMap();
-    if (!map) return;
-    const apply = () => {
-      if (!map.isStyleLoaded()) return;
-      for (const layer of map.getStyle().layers) {
-        const l = layer as {
-          id: string;
-          "source-layer"?: string;
-          filter?: unknown;
-        };
-        if (l["source-layer"] !== "poi") continue;
-        if (!(l.id in poiOrigFilters.current)) {
-          poiOrigFilters.current[l.id] = l.filter;
-        }
-        map.setFilter(
-          l.id,
-          composePoiFilter(
-            poiOrigFilters.current[l.id],
-            poiMatches,
-          ) as FilterSpecification,
-        );
-      }
-    };
-    const onStyleLoad = () => {
-      poiOrigFilters.current = {};
-      apply();
-    };
-    map.on("style.load", onStyleLoad);
-    apply();
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      buildPoiFilteredStyle(mapStyle, poiMatches)
+        .then((style) => {
+          if (!cancelled) setFilteredStyle(style);
+        })
+        .catch(() => {
+          // Style fetch/parse failed (offline, or the server answered
+          // with HTML instead of the style JSON). Keep the current
+          // style — retrying the same URL would fail identically and
+          // leave the map without a style. Failures are evicted from
+          // the cache, so the next subset/style change retries.
+        });
+    }, 300);
     return () => {
-      map.off("style.load", onStyleLoad);
+      cancelled = true;
+      clearTimeout(timer);
     };
-  }, [loaded, mapStyle, poiMatches]);
+  }, [mapStyle, poiMatches]);
 
   // The selected place's own marker is enough when it coincides with a
   // reviewed place — don't draw a second marker on top.
@@ -603,13 +603,13 @@ export default function MapView({
   return (
     <div className="map">
       <Map
-        ref={mapRef}
+        ref={setMapRef}
         initialViewState={{
           longitude: DEFAULT_CENTER.lng,
           latitude: DEFAULT_CENTER.lat,
           zoom: DEFAULT_ZOOM,
         }}
-        mapStyle={mapStyle}
+        mapStyle={filteredStyle}
         // Full style reload on every switch (picker / theme toggle): diffed
         // setStyle transitions rendered these pmtiles-backed styles
         // incompletely. A full reload is reliable and preserves the camera.
