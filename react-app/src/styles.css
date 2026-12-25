@@ -1371,13 +1371,17 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
   color: var(--text-secondary) !important;
 }
 .maplibregl-ctrl-attribution a { color: var(--accent) !important; }
-/* Keep the attribution clear of the locate button now in the bottom-right. */
-.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attribution { margin-right: 46px; }
+/* Bottom-right controls: the attribution bar rests at the bottom edge
+   (MapLibre default margin; it renders expanded on maps wider than
+   640 px — the app's attributionControl options don't set `compact`).
+   The button row sits directly above the bar, flush right, 8 px gaps,
+   left→right: POI types · basemap style · locate. bottom:42 clears the
+   ~22 px bar; locate right:10, style right:52, POI types right:210. */
 
-/* ── locate control (bottom-right, over the map) ────────────────────── */
+/* ── locate control (bottom-right row, above the attribution bar) ───── */
 .locate-btn {
   position: absolute;
-  bottom: 10px;
+  bottom: 42px;
   right: 10px;
   z-index: 1000;
   width: 34px;
@@ -1398,11 +1402,11 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
 .locate-btn.locating svg { animation: locate-spin 1s linear infinite; }
 @keyframes locate-spin { to { transform: rotate(360deg); } }
 
-/* ── basemap style picker (bottom-right, above the locate button) ───── */
+/* ── basemap style picker (bottom-right row, left of locate) ────────── */
 .map-style-picker {
   position: absolute;
-  bottom: 52px;
-  right: 10px;
+  bottom: 42px;
+  right: 52px;
   z-index: 1000;
   height: 34px;
   max-width: 150px;
@@ -1417,11 +1421,11 @@ body, .sidebar, .panel-header, .scope-toggle, .review-card, .search-dropdown,
   cursor: pointer;
 }
 
-/* ── POI type picker (bottom-right, left of the style picker) ──────── */
+/* ── POI type picker (bottom-right row, left of the style picker) ───── */
 .poi-types {
   position: absolute;
-  bottom: 52px;
-  right: 170px;
+  bottom: 42px;
+  right: 210px;
   z-index: 1000;
 }
 .poi-types-btn {
