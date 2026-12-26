@@ -1,28 +1,45 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import QtPositioning 5.3
+import MapboxMap 1.0
 import "../js/api.js" as Api
 
-// Map view: a self-contained slippy map (Web Mercator) over OpenStreetMap
-// tiles fetched directly over HTTPS, with one pin per geotagged review.
+// Map view: on-device vector map (MapLibre Native through the
+// mapbox-gl-qml bindings) over OpenFreeMap tiles, with one pin per
+// geotagged review.
 //
-// We deliberately do NOT use QtLocation's Map/osm plugin: the Qt 5.4.2
-// plugin shipped on Sailfish requests tiles over plain HTTP, OSM answers
-// 301 -> HTTPS, and Qt 5.6 does not follow redirects, so the map renders
-// blank. Plain QML Images over HTTPS sidestep the plugin entirely.
+// Stack rationale:
+// - QtLocation's osm plugin is broken on Sailfish (plain HTTP, and
+//   Qt 5.6 does not follow the 301 -> HTTPS redirect), so it has never
+//   been an option.
+// - The previous hand-rolled raster slippy map (QML Images over the
+//   backend's /api/tiles proxy) was replaced so the app can offer
+//   switchable basemap styles like the web app.
+// - OpenFreeMap was chosen as the tile provider because it serves plain
+//   HTTPS z/x/y vector tiles, which this engine build can fetch
+//   directly. tuiles.enliberte.fr (used by the web app) is pmtiles-only
+//   and the SFOS qmaplibregl build has no pmtiles:// protocol handler
+//   (verified on the emulator: requests are generated but no network
+//   I/O ever happens).
+//
+// Requires the mapboxgl-qml package (Chum) — declared in the RPM spec.
 Page {
     id: mapPage
 
     property string scope: "all"
     property bool loading: false
-    // When the configured server does not offer /api/tiles (older backend),
-    // fall back to fetching tiles directly from OSM.
-    property bool useProxy: true
 
-    // Fixed default view: France.
-    property real centerLat: 46.6
-    property real centerLon: 2.3
-    property int zoom: 6
+    // Basemap styles offered by OpenFreeMap (all verified reachable at
+    // https://tiles.openfreemap.org/styles/<id>). The selected id is
+    // persisted by PhemeClient and applied through the map's styleUrl
+    // binding below.
+    readonly property var styleIds: ["liberty", "bright", "positron", "dark", "fiord"]
+    readonly property var styleLabels: ["Liberty", "Bright", "Positron", "Dark", "Fiord"]
+    function styleUrl(id) {
+        return "https://tiles.openfreemap.org/styles/" + (id.length > 0 ? id : "liberty")
+    }
 
+    // --- Web Mercator helpers, kept for viewportBounds() ---
     function lonToX(lon, z) { return (lon + 180.0) / 360.0 * 256.0 * Math.pow(2, z) }
     function latToY(lat, z) {
         var r = lat * Math.PI / 180.0
@@ -39,9 +56,9 @@ Page {
     // Geographic bounds of the currently visible map area, for bounding
     // the place search to what is on screen.
     function viewportBounds() {
-        var z = zoom
-        var cx = lonToX(centerLon, z)
-        var cy = latToY(centerLat, z)
+        var z = map.zoomLevel
+        var cx = lonToX(map.center.longitude, z)
+        var cy = latToY(map.center.latitude, z)
         return {
             minLat: yToLat(cy + viewport.height / 2, z),
             maxLat: yToLat(cy - viewport.height / 2, z),
@@ -50,52 +67,70 @@ Page {
         }
     }
 
-    // Tile source priority: the Pheme server's /api/tiles proxy (when the
-    // server offers it), else OSM directly — in the direct case the tile is
-    // downloaded by PhemeClient with a policy-compliant User-Agent and cached
-    // on disk, and the Image loads the local file.
-    function proxyUrl(z, x, y) {
-        return phemeClient.serverUrl + "/api/tiles/" + z + "/" + x + "/" + y + ".png"
+    // QML color -> "#rrggbb" string for style paint properties.
+    function colorHex(c) { return String(c) }
+
+    // (Re)add the review pins source and layers. addSource/addLayer are
+    // upserts in these bindings, and runtime sources/layers survive style
+    // changes — so calling this after every reviews fetch and on every
+    // style load keeps the pins correct in all cases.
+    function refreshPins() {
+        var features = []
+        for (var i = 0; i < pinModel.count; i++) {
+            var r = pinModel.get(i).review
+            features.push({
+                type: "Feature",
+                properties: { rating: String(r.rating || "") },
+                geometry: {
+                    type: "Point",
+                    coordinates: [parseFloat(r.longitude), parseFloat(r.latitude)]
+                }
+            })
+        }
+        map.addSource("reviews", {
+            type: "geojson",
+            data: JSON.stringify({ type: "FeatureCollection", features: features })
+        })
+        map.addLayer("review-pins", {
+            type: "circle",
+            source: "reviews",
+            paint: {
+                "circle-color": colorHex(Theme.highlightColor),
+                "circle-radius": 11,
+                "circle-stroke-width": 2,
+                "circle-stroke-color": colorHex(Theme.primaryColor)
+            }
+        })
+        map.addLayer("review-ratings", {
+            type: "symbol",
+            source: "reviews",
+            layout: {
+                "text-field": "{rating}",
+                "text-size": 11,
+                "text-font": ["Noto Sans Bold"],
+                "text-allow-overlap": true
+            },
+            paint: { "text-color": "#ffffff" }
+        })
     }
 
-    function refreshTiles() {
-        tileModel.clear()
-        var z = zoom
-        var cx = lonToX(centerLon, z)
-        var cy = latToY(centerLat, z)
-        var x0 = Math.floor((cx - viewport.width / 2) / 256)
-        var x1 = Math.floor((cx + viewport.width / 2) / 256)
-        var y0 = Math.floor((cy - viewport.height / 2) / 256)
-        var y1 = Math.floor((cy + viewport.height / 2) / 256)
-        var maxTile = Math.pow(2, z) - 1
-        for (var ty = Math.max(0, y0); ty <= Math.min(maxTile, y1); ty++)
-            for (var tx = Math.max(0, x0); tx <= Math.min(maxTile, x1); tx++)
-                addTile(z, tx, ty)
-    }
-
-    function addTile(z, tx, ty) {
-        var src = ""
-        if (useProxy && phemeClient.serverUrl.length > 0) {
-            src = proxyUrl(z, tx, ty)
-        } else {
-            var cached = phemeClient.tileCachePath(z, tx, ty)
-            if (cached.length > 0) {
-                src = "file://" + cached
-            } else {
-                Api.tile(z, tx, ty, function(path) { setTileSrc(z, tx, ty, "file://" + path) },
-                         function(err) { console.warn("tile fetch failed: " + err) })
+    // Map tap: within ~15 px of a review pin, open that review (mirrors
+    // the old per-pin MouseArea); any other tap is ignored, like the old
+    // slippy map's background.
+    function onMapClicked(geocoordinate, degLatPerPixel, degLonPerPixel) {
+        var nearbyLat = 15 * degLatPerPixel
+        var nearbyLon = 15 * degLonPerPixel
+        for (var i = 0; i < pinModel.count; i++) {
+            var r = pinModel.get(i).review
+            if (Math.abs(parseFloat(r.latitude) - geocoordinate.latitude) < nearbyLat &&
+                Math.abs(parseFloat(r.longitude) - geocoordinate.longitude) < nearbyLon) {
+                pageStack.push(Qt.resolvedUrl("ReviewDetailPage.qml"), { review: r })
+                return
             }
         }
-        tileModel.append({ z: z, tx: tx, ty: ty, px: tx * 256, py: ty * 256, src: src })
     }
 
-    function setTileSrc(z, tx, ty, src) {
-        for (var i = 0; i < tileModel.count; i++) {
-            var it = tileModel.get(i)
-            if (it.z === z && it.tx === tx && it.ty === ty)
-                tileModel.setProperty(i, "src", src)
-        }
-    }
+    ListModel { id: pinModel }
 
     Column {
         anchors.fill: parent
@@ -123,6 +158,13 @@ Page {
                 MenuItem {
                     text: "Add review"
                     onClicked: openNewReview()
+                }
+                MenuItem {
+                    text: "Map style"
+                    onClicked: pageStack.push(Qt.resolvedUrl("MapStylePage.qml"), {
+                        styleIds: mapPage.styleIds,
+                        styleLabels: mapPage.styleLabels
+                    })
                 }
                 MenuItem {
                     text: "All reviews"
@@ -177,119 +219,40 @@ Page {
             height: parent.height - topGap.height - headerStrip.height
             clip: true
 
-            // --- tile layer ---
-            Repeater {
-                model: ListModel { id: tileModel }
-                delegate: Image {
-                    width: 256; height: 256
-                    x: model.px - mapPage.lonToX(mapPage.centerLon, mapPage.zoom) + viewport.width / 2
-                    y: model.py - mapPage.latToY(mapPage.centerLat, mapPage.zoom) + viewport.height / 2
-                    source: model.src
-                    cache: true
-                    asynchronous: true
-                    onStatusChanged: {
-                        // Proxy missing/unreachable on this server → switch to
-                        // direct OSM tiles fetched with an identifying User-Agent.
-                        if (status === Image.Error && mapPage.useProxy) {
-                            mapPage.useProxy = false
-                            tileRefresh.restart()
-                        }
-                    }
-                }
-            }
-
-            // --- pinch-zoom ---
-            // Declared BEFORE the pan MouseArea so the MouseArea stays on
-            // top and single-finger drags pan the map; the PinchArea only
-            // engages on multi-touch. (The reverse order makes the
-            // PinchArea steal the touch points and panning stops working.)
-            PinchArea {
+            // --- vector basemap + gestures ---
+            MapboxMap {
+                id: map
                 anchors.fill: parent
-                pinch.target: null
-                property real startZoom: 0
-                onPinchStarted: startZoom = mapPage.zoom
-                onPinchUpdated: {
-                    var z = Math.round(startZoom + Math.log(pinch.scale) / Math.LN2)
-                    mapPage.zoom = Math.max(1, Math.min(19, z))
-                }
-            }
 
-            // --- pan (below the pins so pin taps still work) ---
-            MouseArea {
-                anchors.fill: parent
-                drag.target: null
-                property real startX: 0
-                property real startY: 0
-                property real startLon: 0
-                property real startLat: 0
-                onPressed: {
-                    startX = mouse.x; startY = mouse.y
-                    startLon = mapPage.centerLon; startLat = mapPage.centerLat
-                }
-                onPositionChanged: {
-                    if (!pressed) return
-                    var z = mapPage.zoom
-                    var scale = 256.0 * Math.pow(2, z)
-                    var dLon = (startX - mouse.x) / scale * 360.0
-                    // Screen px are 1:1 with world px at this zoom — do NOT
-                    // divide the vertical delta by 2^z again, or vertical
-                    // panning becomes imperceptible.
-                    var dLatPx = startY - mouse.y
-                    mapPage.centerLon = startLon + dLon
-                    // latitude from pixel delta (exact inverse mercator).
-                    // NOTE: Qt 5.6's JS engine has no Math.sinh (ES2015) —
-                    // without this, the assignment throws a TypeError and
-                    // vertical panning silently does nothing.
-                    var y0 = mapPage.latToY(startLat, z)
-                    var r = Math.PI * (1 - 2 * (y0 + dLatPx) / scale)
-                    var sinh = (Math.exp(r) - Math.exp(-r)) / 2
-                    mapPage.centerLat = Math.atan(sinh) * 180.0 / Math.PI
-                }
-            }
+                // Fixed default view: France.
+                center: QtPositioning.coordinate(46.6, 2.3)
+                zoomLevel: 6
+                minimumZoomLevel: 1
+                maximumZoomLevel: 18
 
-            // --- pins ---
-            Repeater {
-                model: ListModel { id: pinModel }
-                delegate: Item {
-                    property real px: mapPage.lonToX(model.review.longitude, mapPage.zoom)
-                    property real py: mapPage.latToY(model.review.latitude, mapPage.zoom)
-                    x: px - mapPage.lonToX(mapPage.centerLon, mapPage.zoom) + viewport.width / 2 - width / 2
-                    y: py - mapPage.latToY(mapPage.centerLat, mapPage.zoom) + viewport.height / 2 - height
-                    width: pinCircle.width
-                    height: pinCircle.height + Theme.paddingSmall
-                    Rectangle {
-                        id: pinCircle
-                        width: Theme.iconSizeMedium
-                        height: width
-                        radius: width / 2
-                        color: Theme.highlightColor
-                        border.color: Theme.primaryColor
-                        border.width: 2
-                        Label {
-                            anchors.centerIn: parent
-                            text: model.review.rating || ""
-                            color: Theme.primaryColor
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.bold: true
-                        }
-                    }
-                    Rectangle {
-                        anchors { top: pinCircle.bottom; horizontalCenter: pinCircle.horizontalCenter }
-                        width: 4
-                        height: Theme.paddingSmall
-                        color: Theme.highlightColor
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: pageStack.push(Qt.resolvedUrl("ReviewDetailPage.qml"), { review: model.review })
+                // On-disk tile cache (QStandardPaths::CacheLocation) so
+                // repeat views do not re-hit OpenFreeMap.
+                cacheDatabaseDefaultPath: true
+                cacheDatabaseMaximalSize: 50 * 1024 * 1024
+
+                styleUrl: mapPage.styleUrl(phemeClient.mapStyle)
+
+                // Style finished loading -> (re)add the pins on top of it.
+                onStyleJsonChanged: mapPage.refreshPins()
+
+                MapboxMapGestureArea {
+                    map: map
+                    activeClickedGeo: true
+                    onClickedGeo: function(geocoordinate, degLatPerPixel, degLonPerPixel) {
+                        mapPage.onMapClicked(geocoordinate, degLatPerPixel, degLonPerPixel)
                     }
                 }
             }
 
             // --- aim target ---
             // Marks the exact point that "Add review" (pulley / + button)
-            // uses: the map center. Purely visual — no MouseArea, so drags
-            // still reach the pan handler.
+            // uses: the map center. Purely visual — no MouseArea, so taps
+            // and drags still reach the map's gesture area below.
             Item {
                 anchors.centerIn: parent
                 width: Theme.iconSizeMedium + Theme.paddingSmall
@@ -316,13 +279,22 @@ Page {
                 }
             }
 
-            // Required attribution (OSM tile usage policy).
-            Label {
+            // Required attribution (OpenFreeMap: "OpenFreeMap © OpenMapTiles.
+            // Data from OpenStreetMap"). Background keeps it readable over
+            // any basemap style, including Dark.
+            Rectangle {
                 anchors { left: parent.left; bottom: parent.bottom; margins: Theme.paddingSmall }
-                text: "© OpenStreetMap contributors"
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: Theme.secondaryColor
-                opacity: 0.8
+                width: attributionLabel.width + 2 * Theme.paddingSmall
+                height: attributionLabel.height + Theme.paddingSmall
+                radius: Theme.paddingSmall
+                color: "#99000000"
+                Label {
+                    id: attributionLabel
+                    anchors.centerIn: parent
+                    text: "© OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors"
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: "#ffffff"
+                }
             }
         }
     }
@@ -347,7 +319,7 @@ Page {
     }
 
     // Zoom controls on the right edge, just above the FAB — each button
-    // has its own background so the symbols stay readable over map tiles.
+    // has its own background so the symbols stay readable over the map.
     Column {
         anchors {
             right: parent.right
@@ -378,32 +350,21 @@ Page {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        if (modelData === "+" && mapPage.zoom < 19) mapPage.zoom++
-                        else if (modelData === "−" && mapPage.zoom > 1) mapPage.zoom--
+                        // Zoom around the map center pixel.
+                        var centerPx = Qt.point(map.width / 2, map.height / 2)
+                        if (modelData === "+" && map.zoomLevel < map.maximumZoomLevel)
+                            map.setZoomLevel(map.zoomLevel + 1, centerPx)
+                        else if (modelData === "−" && map.zoomLevel > map.minimumZoomLevel)
+                            map.setZoomLevel(map.zoomLevel - 1, centerPx)
                     }
                 }
             }
         }
     }
 
-    // Rebuild the visible tile set whenever center/zoom/size changes —
-    // debounced so a drag does not fire a burst of tile requests (OSM's
-    // tile policy rate-limits abusive clients).
-    Timer {
-        id: tileRefresh
-        interval: 250
-        repeat: false
-        onTriggered: refreshTiles()
-    }
-
-    onCenterLatChanged: tileRefresh.restart()
-    onCenterLonChanged: tileRefresh.restart()
-    onZoomChanged: tileRefresh.restart()
     onStatusChanged: {
-        if (status === PageStatus.Active) {
+        if (status === PageStatus.Active)
             load()
-            refreshTiles()
-        }
     }
 
     // Open the new-review page with the current map center as the
@@ -411,8 +372,8 @@ Page {
     function openNewReview() {
         pageStack.push(Qt.resolvedUrl("NewReviewPage.qml"), {
             hasPreset: true,
-            latitude: mapPage.centerLat,
-            longitude: mapPage.centerLon,
+            latitude: map.center.latitude,
+            longitude: map.center.longitude,
             hasFix: true
         })
     }
@@ -429,6 +390,7 @@ Page {
                     pinModel.append({ review: r })
             }
             loading = false
+            refreshPins()
         }, function(err) {
             loading = false
             console.warn("fetch reviews for map failed: " + err)

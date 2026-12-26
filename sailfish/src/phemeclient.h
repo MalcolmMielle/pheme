@@ -22,6 +22,9 @@ class PhemeClient : public QObject
     Q_PROPERTY(QString username READ username WRITE setUsername NOTIFY usernameChanged)
     Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
+    // OpenFreeMap basemap style id ("liberty", "bright", "positron", "dark",
+    // "fiord") — persisted like the other settings.
+    Q_PROPERTY(QString mapStyle READ mapStyle WRITE setMapStyle NOTIFY mapStyleChanged)
 
 public:
     explicit PhemeClient(QObject *parent = nullptr);
@@ -33,6 +36,8 @@ public:
     QString password() const;
     void setPassword(const QString &password);
     bool loggedIn() const;
+    QString mapStyle() const;
+    void setMapStyle(const QString &style);
 
     // Each method emits finished(result, error) when the request completes.
     // result is a QVariantMap (object) or QVariantList (array).
@@ -83,6 +88,7 @@ signals:
     void usernameChanged();
     void passwordChanged();
     void loggedInChanged();
+    void mapStyleChanged();
     // Generic completion signal: tag identifies the request, result holds
     // the decoded JSON body (object or array), error is empty on success.
     void finished(const QString &tag, const QVariant &result, const QString &error);
@@ -111,6 +117,7 @@ private:
     QString m_sessionValue;
     QString m_csrfValue;
     bool m_loggedIn = false;
+    QString m_mapStyle = QStringLiteral("liberty");
 };
 
 #endif // PHEMECLIENT_H

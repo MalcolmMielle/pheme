@@ -27,6 +27,18 @@ CSRF scheme: the `csrftoken` cookie value is sent back as the
 automatically by the C++ `PhemeClient` (`src/phemeclient.{h,cpp}`); the
 server URL, username and session survive restarts via `QSettings`.
 
+The main screen is an on-device **vector map**: MapLibre Native through
+the `mapbox-gl-qml` QML bindings (Chum package `mapboxgl-qml`,
+Qt 5.6-compatible) over [OpenFreeMap](https://openfreemap.org) vector
+tiles (free, no API key). Five basemap styles — Liberty, Bright, Positron,
+Dark, Fiord — are switchable from the pull-down menu and persisted via
+`QSettings`. Review pins are GeoJSON circle + rating-symbol layers added
+on top of the style, so they survive style changes; tapping a pin opens
+the review. Required attribution (© OpenFreeMap · © OpenMapTiles · ©
+OpenStreetMap contributors) is drawn on the map. Packaging note:
+`Requires: mapboxgl-qml` in the RPM spec fails Jolla Harbour validation —
+bundle the plugin and its libraries for a Harbour submission.
+
 Qt 5.6 notes (Sailfish 5.1): the QML JS engine has **no `Promise`** —
 `qml/js/api.js` is callback-based for that reason. And Qt follows redirects
 automatically, dropping intermediate `Set-Cookie`, so the client sends
@@ -37,12 +49,19 @@ Screens:
 
 1. **Login** — server URL + credentials (skipped when a saved session is
    still valid).
-2. **Reviews** — pull-down menu (refresh, search, scope all/local/
+2. **Map** (main screen after login) — on-device vector basemap with one
+   pin per geotagged review, an aim target marking the map center, zoom
+   buttons, a ＋ button and pull-down entries to add a review at the
+   center, and place search bounded to the visible viewport. Tapping a
+   pin opens that review.
+3. **Map style** — pull-down → *Map style*: five basemap styles, current
+   one highlighted; the choice is persisted and applied on the next launch.
+4. **Reviews** — pull-down menu (refresh, search, scope all/local/
    following, logout), list of review cards with star rating, place name
    and author.
-3. **Review detail** — full text, rating, place, author, date; authors can
+5. **Review detail** — full text, rating, place, author, date; authors can
    delete their own review.
-4. **New review** — GPS position via `PositionSource`, place search through
+6. **New review** — GPS position via `PositionSource`, place search through
    the server's Nominatim proxy, 1–5 star rating, text.
 
 ## Test cases
@@ -53,9 +72,9 @@ assume the seeded `alice` account.
 
 | ID | Test case | Steps | Expected result |
 | --- | --- | --- | --- |
-| TC-01 | Login with valid credentials | Enter server URL, `alice`, correct password → **Sign in** | Reviews page opens; `GET /api/me` returns 200; username shown in header |
+| TC-01 | Login with valid credentials | Enter server URL, `alice`, correct password → **Sign in** | Map page opens with review pins; `GET /api/me` returns 200 |
 | TC-02 | Login with wrong password | `alice` + wrong password → **Sign in** | Error banner "Invalid username or password."; stays on Login page; `GET /api/me` returns 401 |
-| TC-03 | Session persistence | Log in, close the app, relaunch | Reviews page opens directly (saved session validated via `/api/me`); no login prompt |
+| TC-03 | Session persistence | Log in, close the app, relaunch | Map page opens directly (saved session validated via `/api/me`); no login prompt |
 | TC-04 | Fetch review list | On Reviews page, pull down → **Refresh** | Cards appear for seeded reviews; each shows ★ rating, place name, author `alice`, relative date |
 | TC-05 | Search filter | Type "sourdough" in search field | Only matching reviews listed (`q=sourdough`); clearing restores full list |
 | TC-06 | Scope filter | Pull down → **Scope: local** then **Scope: all** | `local` shows only local actors' reviews; `all` shows federated ones too |
@@ -225,7 +244,7 @@ sailfish/
 └── qml/
     ├── harbour-pheme.qml      ← ApplicationWindow, page stack
     ├── js/api.js              ← thin JS wrapper around PhemeClient
-    ├── pages/                 ← LoginPage, ReviewsPage, ReviewDetailPage, NewReviewPage
+    ├── pages/                 ← LoginPage, MapPage, MapStylePage, ReviewsPage, ReviewDetailPage, NewReviewPage, SearchResultsPage, PlacePage, ProfilePage, AdminPage
     └── components/            ← ReviewCard, RatingStars
 ```
 

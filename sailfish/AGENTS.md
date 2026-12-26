@@ -20,6 +20,10 @@ cd sailfish
 ~/SailfishOS/bin/sfdk deploy --pkcon
 ```
 
+`--pkcon` also fails when the build engine cannot reach the emulator
+(10.220.220.1 unreachable from the engine) — in practice the manual
+scp + `pkcon install-local` below is the reliable path.
+
 If that fails with `VBoxManage ... libstdc++.so.6: version 'CXXABI_1.3.15'
 not found` / "Failed to start the emulator", the emulator is already
 running but VirtualBox's binaries are broken by the desktop app's
@@ -49,6 +53,65 @@ the previous build.
 - **QtLocation's OSM plugin is broken on Sailfish 5.1** — the Qt 5.4.2
   `qt5-plugin-geoservices-osm` requests tiles over plain HTTP, OSM replies
   301 → HTTPS, and Qt 5.6 does not follow redirects, so the map is blank.
-  The app therefore renders its own slippy map in plain QML
-  (`qml/pages/MapPage.qml`): HTTPS tile `Image`s + Web-Mercator-projected
-  pins, no QtLocation dependency.
+  The map is instead rendered on-device with **mapbox-gl-qml** (MapLibre
+  Native bindings, Chum package `mapboxgl-qml`, Qt 5.6-compatible) over
+  **OpenFreeMap** vector tiles (`https://tiles.openfreemap.org/styles/<id>`,
+  styles liberty/bright/positron/dark/fiord). The web app's tile service
+  (tuiles.enliberte.fr) is pmtiles-only and the SFOS qmaplibregl build has
+  no `pmtiles://` handler (verified on the emulator: requests are generated
+  but no network I/O ever happens), so it cannot be used on-device.
+- **`Requires: mapboxgl-qml` fails Jolla Harbour validation** (not on the
+  allowed-dependencies list). Harbour-compatible alternative: bundle the
+  QML plugin and its libraries inside the RPM. The Chum dependency is fine
+  for non-Harbour distribution (Chum/OpenRepos).
+- **Legacy raster tile helpers are unused** since the vector map:
+  `PhemeClient::fetchTile/tileCachePath/tileCacheDir` and `Api.tile` in
+  `qml/js/api.js`. Safe to delete.
+
+## Emulator control (input, screenshots, launching)
+
+- **Run `sfdk`/`VBoxManage` with a clean `LD_LIBRARY_PATH`** (a desktop
+  extension pollutes it): prefix VBoxManage with `env -i HOME="$HOME"
+  PATH=/usr/bin:/bin XDG_RUNTIME_DIR=/tmp/runtime-malcolm`, or with
+  `LD_LIBRARY_PATH=` when the command needs `DISPLAY`/`XAUTHORITY`
+  (plain `env -i` loses X auth).
+- **Screenshot the guest**: `VBoxManage controlvm "SailfishOS-5.1.0.11"
+  screenshotpng /tmp/x.png` (guest-resolution PNG, 360x800).
+- **Frozen display (byte-identical screenshots) = lipstick crashed**
+  (llvmpipe; kernel log shows `QSGRenderThread ... segfault ...
+  exe="/usr/bin/lipstick"`). Fix:
+  `ssh defaultuser@... 'systemctl --user restart lipstick.service'`.
+  The app dies with the compositor — relaunch it. Keep to ONE app instance.
+- **Host mouse input dead**: the VM pointing device must be **USB Tablet**
+  (`VBoxManage modifyvm "<vm>" --mouse usbtablet`, VM powered off) and mouse
+  integration toggled with **Host+I** (Right Ctrl+I) while the VM window is
+  focused — with integration on, pointer events go to devices lipstick never
+  reads. After a VM restart the toggle may need repeating. lipstick's input
+  fds are event0–4 + `/dev/vboxguest` (read by `libvboxtouchplugin.so`).
+- **Launch the app via invoker** so lipstick focuses it (a plain ssh launch
+  displays but may not receive input):
+  ```bash
+  ssh -p 2223 -i ~/SailfishOS/vmshare/ssh/private_keys/sdk defaultuser@127.0.0.1 \
+    'export XDG_RUNTIME_DIR=/run/user/100000 \
+     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/100000/dbus/user_bus_socket; \
+     nohup invoker -s --type=silica-qt5 /usr/bin/harbour-pheme >/tmp/app.out 2>&1 &'
+  ```
+- **Kill the app by pid, never `pkill -f harbour-pheme` from a script** —
+  the script's own cmdline contains the pattern and pkill kills the ssh
+  session (rc 255). Use `ps aux | grep "[h]arbour-pheme" | awk '{print $1}'`
+  and `kill -9` those pids. Guest `ps aux` columns are `$1=PID $2=USER`
+  (busybox); `pgrep -x` is unreliable on the guest.
+- **Screen lock** (as defaultuser): `gdbus call --system --dest com.nokia.mce
+  --object-path /com/nokia/mce/request --method
+  com.nokia.mce.request.req_tklock_mode_change "unlocked"` (or `"locked"`).
+- **Click coordinates**: capture the VM client window with
+  `LD_LIBRARY_PATH= DISPLAY=:0 import -display :0 -window <id> win.png`
+  (find the client id via `xwininfo -root -tree` — the "VirtualBox Machine"
+  child; `xdotool getwindowgeometry` reports frame-relative coords). The
+  guest display is letterboxed inside the client (bars are gray (42,42,42));
+  detect its bbox with PIL and map guest→root linearly. Host root
+  screenshots (ffmpeg x11grab / PIL ImageGrab) are black under Xwayland —
+  capture the window instead.
+- **Keyboard injection works**: `VBoxManage controlvm "<vm>"
+  keyboardputscancode 1e 9e` (hex bytes WITHOUT the `0x` prefix) reaches the
+  guest AT keyboard (event3), which lipstick reads.

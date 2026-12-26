@@ -73,6 +73,17 @@ void PhemeClient::setPassword(const QString &password)
     }
 }
 
+QString PhemeClient::mapStyle() const { return m_mapStyle; }
+
+void PhemeClient::setMapStyle(const QString &style)
+{
+    if (style != m_mapStyle) {
+        m_mapStyle = style;
+        persistSettings();
+        emit mapStyleChanged();
+    }
+}
+
 bool PhemeClient::loggedIn() const { return m_loggedIn; }
 
 QString PhemeClient::csrfToken() const
@@ -87,6 +98,7 @@ void PhemeClient::persistSettings()
     m_settings.setValue(QStringLiteral("password"), obfuscate(m_password));
     m_settings.setValue(QStringLiteral("sessionCookie"), m_sessionValue);
     m_settings.setValue(QStringLiteral("csrfCookie"), m_csrfValue);
+    m_settings.setValue(QStringLiteral("mapStyle"), m_mapStyle);
 }
 
 void PhemeClient::restoreSettings()
@@ -97,6 +109,8 @@ void PhemeClient::restoreSettings()
     m_password = deobfuscate(m_settings.value(QStringLiteral("password")).toString());
     m_sessionValue = m_settings.value(QStringLiteral("sessionCookie")).toString();
     m_csrfValue = m_settings.value(QStringLiteral("csrfCookie")).toString();
+    m_mapStyle = m_settings.value(QStringLiteral("mapStyle"),
+                                  QStringLiteral("liberty")).toString();
 }
 
 void PhemeClient::send(const QString &tag, const QString &method, const QString &path,

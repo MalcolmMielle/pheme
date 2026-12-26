@@ -12,6 +12,13 @@ URL: https://forge.mielle.dev/MielleLabs/pheme
 Source0: %{name}-%{version}.tar.gz
 Requires: sailfishsilica-qt5
 Requires: qt5-qtpositioning
+# Vector map engine + QML bindings (MapLibre Native backend), from the
+# SailfishOS:Chum community repository. NOTE: this dependency is not on
+# Jolla's harbour allowlist, so the RPM cannot pass harbour validation
+# as-is; bundling the engine inside this RPM would be the harbour-compatible
+# alternative (see harbour FAQ "Can I link against shared libraries which
+# I ship with the app together in the same RPM?").
+Requires: mapboxgl-qml
 
 %description
 Native Sailfish OS client for Pheme, the decentralised ActivityPub
