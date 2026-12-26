@@ -45,6 +45,12 @@ ApplicationWindow {
         if (error === "" && phemeClient.loggedIn) {
             ready = true
             pageStack.replace(Qt.resolvedUrl("pages/MapPage.qml"), {}, PageStackAction.Immediate)
+        } else if (error.indexOf("Cannot reach server") === 0) {
+            // Server unreachable (network failure or request timeout) — a
+            // re-login cannot succeed against a dead server, so show the init
+            // screen instead of blocking on this page.
+            ready = true
+            openLogin()
         } else if (!triedAutoLogin && phemeClient.username.length > 0 && phemeClient.password.length > 0) {
             // Saved session expired — silently re-login with the stored password.
             // login() chains GET /api/me, which lands back here as tag "me".

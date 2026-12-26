@@ -146,7 +146,7 @@ no `--device` flag; select it via config):
 ~/SailfishOS/bin/sfdk device list                      # shows registered devices
 ~/SailfishOS/bin/sfdk config --global device="<name>"  # e.g. the emulator
 cd sailfish
-~/SailfishOS/bin/sfdk deploy
+~/SailfishOS/bin/sfdk deploy --sdk
 ```
 
 **Emulator:** the Sailfish emulator needs VirtualBox. Install it, then
@@ -157,12 +157,14 @@ OS Emulator → ▶); it registers itself as a device automatically.
 > If `sfdk deploy` fails with "Failed to start the emulator" while the
 > emulator is already running (e.g. `VBoxManage` broken by a polluted
 > `LD_LIBRARY_PATH`), deploy manually instead:
+>
 > ```bash
 > scp -P 2223 -i ~/SailfishOS/vmshare/ssh/private_keys/sdk \
 >     RPMS/harbour-pheme-*.rpm defaultuser@127.0.0.1:/tmp/
 > ssh -p 2223 -i ~/SailfishOS/vmshare/ssh/private_keys/sdk root@127.0.0.1 \
 >     'pkcon install-local -y /tmp/harbour-pheme-*.rpm && pkill -f harbour-pheme'
 > ```
+>
 > Always `pkill -f harbour-pheme` after installing: the mapplauncherd
 > booster keeps the old process alive, so without killing it the app
 > icon relaunches the previous build.

@@ -9,7 +9,12 @@
 #include <QNetworkCookie>
 #include <QNetworkRequest>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrlQuery>
+
+// Qt 5.6 has no request timeout (QNetworkRequest::setTransferTimeout is
+// Qt 5.15+), so stalled requests are aborted manually in send().
+static const int kRequestTimeoutMs = 10000;
 
 // Obfuscation for the saved password. NOT encryption — there is no key
 // management on Sailfish OS — but keeps the plaintext out of the config file.
@@ -159,7 +164,24 @@ void PhemeClient::send(const QString &tag, const QString &method, const QString 
         emit finished(tag, QVariant(), QStringLiteral("Unsupported method: ") + method);
         return;
     }
-    connect(reply, &QNetworkReply::finished, this, [this, tag, reply]() { handleReply(tag, reply); });
+    const QMetaObject::Connection finishedConnection =
+        connect(reply, &QNetworkReply::finished, this, [this, tag, reply]() { handleReply(tag, reply); });
+
+    // A server that accepts the connection but never answers would otherwise
+    // leave callers waiting forever: abort stalled requests and report a
+    // network error so the UI always settles (boot page falls through to the
+    // login screen instead of blocking on "Loading…").
+    QTimer *timeoutTimer = new QTimer(reply);
+    timeoutTimer->setSingleShot(true);
+    connect(timeoutTimer, &QTimer::timeout, this, [this, tag, reply, finishedConnection]() {
+        if (reply->isFinished())
+            return; // completed normally just before the timeout fired
+        QObject::disconnect(finishedConnection);
+        reply->abort();
+        reply->deleteLater();
+        emit finished(tag, QVariant(), QStringLiteral("Cannot reach server: request timed out"));
+    });
+    timeoutTimer->start(kRequestTimeoutMs);
 }
 
 void PhemeClient::handleReply(const QString &tag, QNetworkReply *reply)
