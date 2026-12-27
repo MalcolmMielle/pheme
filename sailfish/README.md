@@ -35,9 +35,13 @@ Dark, Fiord — are switchable from the pull-down menu and persisted via
 `QSettings`. Review pins are GeoJSON circle + rating-symbol layers added
 on top of the style, so they survive style changes; tapping a pin opens
 the review. Required attribution (© OpenFreeMap · © OpenMapTiles · ©
-OpenStreetMap contributors) is drawn on the map. Packaging note:
-`Requires: mapboxgl-qml` in the RPM spec fails Jolla Harbour validation —
-bundle the plugin and its libraries for a Harbour submission.
+OpenStreetMap contributors) is drawn on the map. Packaging note: the
+MapLibre engine + QML plugin are **bundled inside the RPM** (vendored from
+the Chum packages `mapboxgl-qml`/`qmaplibregl`, see `vendor/README.md`) —
+`mapboxgl-qml` is not on Jolla's harbour allowlist, so a `Requires:` on it
+can never pass validation. The bundle installs to
+`/usr/share/harbour-pheme/{MapboxMap,lib}` and the RPM passes harbour
+validation (verified with the pinned CI validator).
 
 Qt 5.6 notes (Sailfish 5.1): the QML JS engine has **no `Promise`** —
 `qml/js/api.js` is callback-based for that reason. And Qt follows redirects

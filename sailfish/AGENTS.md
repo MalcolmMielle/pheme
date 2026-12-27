@@ -54,16 +54,22 @@ the previous build.
   `qt5-plugin-geoservices-osm` requests tiles over plain HTTP, OSM replies
   301 → HTTPS, and Qt 5.6 does not follow redirects, so the map is blank.
   The map is instead rendered on-device with **mapbox-gl-qml** (MapLibre
-  Native bindings, Chum package `mapboxgl-qml`, Qt 5.6-compatible) over
+  Native bindings, vendored from the Chum package `mapboxgl-qml`, Qt 5.6-compatible) over
   **OpenFreeMap** vector tiles (`https://tiles.openfreemap.org/styles/<id>`,
   styles liberty/bright/positron/dark/fiord). The web app's tile service
   (tuiles.enliberte.fr) is pmtiles-only and the SFOS qmaplibregl build has
   no `pmtiles://` handler (verified on the emulator: requests are generated
   but no network I/O ever happens), so it cannot be used on-device.
-- **`Requires: mapboxgl-qml` fails Jolla Harbour validation** (not on the
-  allowed-dependencies list). Harbour-compatible alternative: bundle the
-  QML plugin and its libraries inside the RPM. The Chum dependency is fine
-  for non-Harbour distribution (Chum/OpenRepos).
+- **The MapLibre engine + QML plugin are bundled inside the RPM**
+  (`sailfish/vendor/`, see `vendor/README.md`) because `mapboxgl-qml` is not
+  on Jolla's harbour allowlist; the spec's `# >> macros` block keeps the
+  bundled libs out of Provides/Requires. Refresh the vendored binaries with
+  `vendor/fetch.sh <arch>` (run inside the SDK build engine), verify on the
+  emulator, update the SHA256 pins, commit. Only i486 is vendored so far —
+  aarch64/armv7hl are needed for real devices. Validate locally inside the
+  engine: `/usr/bin/rpmvalidation.sh -t SailfishOS-5.1.0.11-i486 RPMS/harbour-pheme-*.rpm`.
+  QML imports must stick to the harbour `allowed_qmlimports.conf` — notably
+  **QtPositioning 5.2 or 5.4, never 5.3**.
 - **Legacy raster tile helpers are unused** since the vector map:
   `PhemeClient::fetchTile/tileCachePath/tileCacheDir` and `Api.tile` in
   `qml/js/api.js`. Safe to delete.
