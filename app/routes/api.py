@@ -115,9 +115,7 @@ async def api_update_poi_types(
     if ids is not None:
         unknown = sorted({i for i in ids if i not in POI_TYPE_IDS})
         if unknown:
-            raise HTTPException(
-                400, f"Unknown POI type id(s): {', '.join(unknown)}"
-            )
+            raise HTTPException(400, f"Unknown POI type id(s): {', '.join(unknown)}")
         ids = list(dict.fromkeys(ids))  # dedupe, keep order
     await set_actor_poi_types(actor["id"], ids)
     return JSONResponse({"status": "ok", "poi_types": ids})
